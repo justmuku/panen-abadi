@@ -76,10 +76,36 @@ func enter_world_mp() -> void:
 	MultiplayerManager.rpc_id(1, "client_ready")
 
 # ---------------------------------------------------------------------------
+# Cek layout: semua control yang terlihat harus punya area di dalam viewport.
+# Menangkap regresi seperti anchor/offset salah yang bikin menu di luar layar.
+# ---------------------------------------------------------------------------
+func _menu_fits_viewport() -> bool:
+	var vp := get_viewport().get_visible_rect()
+	var ok := true
+	for c in menu.find_children("*", "Control", true, false):
+		var ctrl := c as Control
+		if ctrl == null or not ctrl.is_visible_in_tree():
+			continue
+		var r := ctrl.get_global_rect()
+		if r.size.x <= 0.0 or r.size.y <= 0.0:
+			continue
+		if r.end.x < 0.0 or r.end.y < 0.0 or r.position.x > vp.size.x or r.position.y > vp.size.y:
+			print("SMOKE FAIL: %s di luar viewport: %s (viewport %s)" % [ctrl.name, r, vp.size])
+			ok = false
+	if ok:
+		print("SMOKE: layout menu utama di dalam layar %s" % vp.size)
+	return ok
+
+# ---------------------------------------------------------------------------
 # Smoke test untuk CI (godot --headless -- --smoke)
 # ---------------------------------------------------------------------------
 func _run_smoke() -> void:
 	await get_tree().create_timer(0.3).timeout
+	# Cek tata letak menu utama: semua elemen harus berada di dalam layar.
+	if not _menu_fits_viewport():
+		print("SMOKE FAIL: layout menu utama keluar layar")
+		get_tree().quit(1)
+		return
 	print("SMOKE: start single player")
 	start_single("SmokeTester")
 	await get_tree().create_timer(1.5).timeout

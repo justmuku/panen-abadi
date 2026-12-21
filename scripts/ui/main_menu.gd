@@ -15,7 +15,7 @@ var account_btn: Button
 
 func _ready() -> void:
 	main = get_parent()
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	UIUtil.fill(self)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var th := Theme.new()
 	th.default_font_size = 18
@@ -23,7 +23,7 @@ func _ready() -> void:
 
 	var bg := ColorRect.new()
 	bg.color = Color(0.07, 0.12, 0.09)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	UIUtil.fill(bg)
 	add_child(bg)
 
 	# dekorasi sederhana
@@ -32,12 +32,14 @@ func _ready() -> void:
 	deco.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	deco.anchor_top = 0.72
 	deco.offset_top = 0
+	deco.offset_bottom = 0
+	deco.offset_left = 0
+	deco.offset_right = 0
 	add_child(deco)
 
 	var title_box := VBoxContainer.new()
-	title_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	title_box.position = Vector2(-400, 60)
-	title_box.custom_minimum_size = Vector2(800, 0)
+	# tengah-atas: offset_left -400 relatif terhadap anchor 0.5 (= posisi tengah)
+	UIUtil.place(title_box, Control.PRESET_CENTER_TOP, Vector2(0, 36), Vector2(800, 0))
 	title_box.add_theme_constant_override("separation", 6)
 	add_child(title_box)
 
@@ -58,10 +60,8 @@ func _ready() -> void:
 	title_box.add_child(sub)
 
 	menu_box = VBoxContainer.new()
-	menu_box.set_anchors_preset(Control.PRESET_CENTER)
-	menu_box.position = Vector2(-170, -40)
-	menu_box.custom_minimum_size = Vector2(340, 0)
-	menu_box.add_theme_constant_override("separation", 14)
+	UIUtil.place(menu_box, Control.PRESET_CENTER, Vector2(0, 40), Vector2(340, 0))
+	menu_box.add_theme_constant_override("separation", 10)
 	add_child(menu_box)
 
 	_menu_btn("🌱 Main Baru", _open_new_game)
@@ -73,9 +73,7 @@ func _ready() -> void:
 	_menu_btn("❌ Keluar", func(): get_tree().quit())
 
 	panel = PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.position = Vector2(-330, -260)
-	panel.custom_minimum_size = Vector2(660, 500)
+	UIUtil.place(panel, Control.PRESET_CENTER, Vector2.ZERO, Vector2(660, 500))
 	panel.visible = false
 	var st := StyleBoxFlat.new()
 	st.bg_color = Color(0.08, 0.12, 0.1, 0.97)
@@ -107,9 +105,7 @@ func _ready() -> void:
 	pv.add_child(panel_body)
 
 	status_lbl = _label("", 16, Color(0.75, 0.9, 1))
-	status_lbl.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	status_lbl.position = Vector2(-400, -70)
-	status_lbl.custom_minimum_size = Vector2(800, 0)
+	UIUtil.place(status_lbl, Control.PRESET_CENTER_BOTTOM, Vector2(0, -40), Vector2(800, 0))
 	status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(status_lbl)
 
@@ -133,7 +129,7 @@ func _label(text: String, size: int, color: Color) -> Label:
 func _menu_btn(text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(340, 60)
+	b.custom_minimum_size = Vector2(340, 54)
 	b.focus_mode = Control.FOCUS_NONE
 	var st := StyleBoxFlat.new()
 	st.bg_color = Color(0.16, 0.26, 0.18)

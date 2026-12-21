@@ -98,7 +98,7 @@ class Joystick:
 
 func _ready() -> void:
 	world = get_parent() as Node
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	UIUtil.fill(self)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var th := Theme.new()
 	th.default_font_size = 17
@@ -126,8 +126,7 @@ func _ready() -> void:
 # ===========================================================================
 func _build_hud() -> void:
 	var top := VBoxContainer.new()
-	top.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	top.position = Vector2(18, 14)
+	UIUtil.place(top, Control.PRESET_TOP_LEFT, Vector2(18, 14))
 	top.add_theme_constant_override("separation", 4)
 	add_child(top)
 
@@ -175,9 +174,7 @@ func _build_hud() -> void:
 
 	# penanda misi (kanan atas)
 	var quest_p := PanelContainer.new()
-	quest_p.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	quest_p.position = Vector2(-360, 14)
-	quest_p.custom_minimum_size = Vector2(340, 0)
+	UIUtil.place(quest_p, Control.PRESET_TOP_RIGHT, Vector2(-14, 14), Vector2(340, 0))
 	quest_p.add_theme_stylebox_override("panel", sb)
 	add_child(quest_p)
 	var qv := VBoxContainer.new()
@@ -191,8 +188,7 @@ func _build_hud() -> void:
 
 	# hotbar bawah tengah
 	hotbar_box = HBoxContainer.new()
-	hotbar_box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	hotbar_box.position = Vector2(-330, -104)
+	UIUtil.place(hotbar_box, Control.PRESET_CENTER_BOTTOM, Vector2(0, -104))
 	hotbar_box.add_theme_constant_override("separation", 6)
 	add_child(hotbar_box)
 	slot_info.clear()
@@ -224,9 +220,7 @@ func _build_hud() -> void:
 
 	# toasts
 	toast_box = VBoxContainer.new()
-	toast_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	toast_box.position = Vector2(-330, 12)
-	toast_box.custom_minimum_size = Vector2(660, 0)
+	UIUtil.place(toast_box, Control.PRESET_CENTER_TOP, Vector2(0, 12), Vector2(660, 0))
 	toast_box.add_theme_constant_override("separation", 6)
 	add_child(toast_box)
 
@@ -306,15 +300,13 @@ func _update_hotbar() -> void:
 # ===========================================================================
 func _build_touch() -> void:
 	joystick = Joystick.new()
-	joystick.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	joystick.position = Vector2(18, -208)
+	UIUtil.place(joystick, Control.PRESET_BOTTOM_LEFT, Vector2(18, -18), Vector2(170, 170))
 	joystick.z_index = 5
 	add_child(joystick)
 	joystick.moved.connect(_on_joy)
 
 	var col := VBoxContainer.new()
-	col.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-	col.position = Vector2(-168, -120)
+	UIUtil.place(col, Control.PRESET_CENTER_RIGHT, Vector2(-18, 0))
 	col.add_theme_constant_override("separation", 8)
 	col.z_index = 5
 	add_child(col)
@@ -493,22 +485,19 @@ func toast(text: String, color: Color = Color.WHITE) -> void:
 # ===========================================================================
 func _build_chat() -> void:
 	chat_box = VBoxContainer.new()
-	chat_box.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	chat_box.position = Vector2(18, -430)
-	chat_box.custom_minimum_size = Vector2(420, 180)
+	UIUtil.place(chat_box, Control.PRESET_BOTTOM_LEFT, Vector2(18, -210), Vector2(420, 180))
 	chat_box.add_theme_constant_override("separation", 2)
 	add_child(chat_box)
 
 	chat_panel = Control.new()
-	chat_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	chat_panel.position = Vector2(18, -236)
+	UIUtil.place(chat_panel, Control.PRESET_BOTTOM_LEFT, Vector2(18, -18), Vector2(420, 44))
 	chat_panel.visible = false
 	add_child(chat_panel)
 	chat_input = LineEdit.new()
 	chat_input.placeholder_text = "Ketik pesan... (Enter kirim, Esc batal)"
 	chat_input.custom_minimum_size = Vector2(420, 44)
-	chat_input.position = Vector2(0, 0)
 	chat_panel.add_child(chat_input)
+	UIUtil.fill(chat_input)
 	chat_input.text_submitted.connect(func(t):
 		MultiplayerManager.send_chat(t)
 		chat_input.text = ""
@@ -542,9 +531,7 @@ func _on_chat(from_name: String, text: String) -> void:
 # ===========================================================================
 func _build_dialogue() -> void:
 	dialogue_panel = PanelContainer.new()
-	dialogue_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	dialogue_panel.position = Vector2(-460, -300)
-	dialogue_panel.custom_minimum_size = Vector2(920, 190)
+	UIUtil.place(dialogue_panel, Control.PRESET_CENTER_BOTTOM, Vector2(0, -300), Vector2(920, 190))
 	dialogue_panel.visible = false
 	var st := StyleBoxFlat.new()
 	st.bg_color = Color(0.07, 0.09, 0.12, 0.92)
@@ -654,9 +641,7 @@ func close_dialogue() -> void:
 # ===========================================================================
 func _build_panel_host() -> void:
 	panel_host = PanelContainer.new()
-	panel_host.set_anchors_preset(Control.PRESET_CENTER)
-	panel_host.position = Vector2(-360, -260)
-	panel_host.custom_minimum_size = Vector2(720, 520)
+	UIUtil.place(panel_host, Control.PRESET_CENTER, Vector2.ZERO, Vector2(720, 520))
 	panel_host.visible = false
 	var st := StyleBoxFlat.new()
 	st.bg_color = Color(0.08, 0.1, 0.13, 0.96)
