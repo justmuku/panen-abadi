@@ -114,7 +114,13 @@ jobs:
 
       - name: 📱 Export APK Android
         run: |
-          godot --headless --path . --export-release "Android" build/PanenAbadi.apk
+          # Godot 4.3 gagal export Android (dengan pesan error KOSONG) kalau
+          # rendering/textures/vram_compression/import_etc2_astc tidak true.
+          grep -q 'textures/vram_compression/import_etc2_astc=true' project.godot || {
+            echo "❌ project.godot harus punya: rendering/textures/vram_compression/import_etc2_astc=true"
+            exit 1
+          }
+          godot --headless --verbose --path . --export-release "Android" build/PanenAbadi.apk
           ls -la build/
           test -f build/PanenAbadi.apk
           echo "APK siap: $(du -h build/PanenAbadi.apk | cut -f1)"
