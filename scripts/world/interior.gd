@@ -107,6 +107,7 @@ func _room(wall: Color, floor_c: Color, brick: bool = false) -> void:
 	body.collision_layer = 1
 	for q in [[Vector3(0, 1.5, -hd - 0.2), Vector3(w + 1, 3, 0.4)], [Vector3(0, 1.5, hd + 0.2), Vector3(w + 1, 3, 0.4)], [Vector3(-hw - 0.2, 1.5, 0), Vector3(0.4, 3, d + 1)], [Vector3(hw + 0.2, 1.5, 0), Vector3(0.4, 3, d + 1)]]:
 		_solid(q[0], q[1])
+	_exit_door(Vector3(0, 0, hd))
 	# keset di pintu
 	var m := MeshKit.new(3)
 	m.box(Vector3(0, 0.012, 0), Vector3(1.5, 0.024, 0.8), Color(0.62, 0.46, 0.28))
@@ -118,6 +119,34 @@ func _room(wall: Color, floor_c: Color, brick: bool = false) -> void:
 
 static func _panel(k: MeshKit, x: float, y: float, pw: float, ph: float, z: float, c: Color) -> void:
 	k.quad(Vector3(x - pw * 0.5, y - ph * 0.5, z), Vector3(x + pw * 0.5, y - ph * 0.5, z), Vector3(x + pw * 0.5, y + ph * 0.5, z), Vector3(x - pw * 0.5, y + ph * 0.5, z), c)
+
+## Pintu di dinding depan. Satu sisi saja, supaya tidak menghalangi kamera dari luar
+func _exit_door(p: Vector3) -> void:
+	var k := MeshKit.new(9)
+	_panel(k, 0, 1.16, 1.62, 2.32, 0.05, Models.WOOD_D)
+	_panel(k, 0, 1.09, 1.3, 2.18, 0.06, Color(0.42, 0.6, 0.45))
+	for y in [0.52, 1.2]:
+		_panel(k, 0, y, 0.98, 0.52, 0.07, Color(0.34, 0.5, 0.37))
+		_panel(k, 0, y, 0.86, 0.4, 0.08, Color(0.5, 0.69, 0.52))
+	k.kind = MeshKit.GLOW
+	_panel(k, 0, 1.82, 0.86, 0.42, 0.08, Color(0.16, 0.22, 0.42) if GameState.hour >= 18.5 or GameState.hour < 5.5 else Color(0.66, 0.86, 0.95))
+	k.kind = MeshKit.PLAIN
+	_panel(k, 0, 1.82, 0.06, 0.42, 0.09, Color(0.34, 0.5, 0.37))
+	_panel(k, 0.52, 1.04, 0.09, 0.2, 0.1, Color(0.95, 0.78, 0.35))
+	_panel(k, 0, 2.62, 1.3, 0.36, 0.06, Models.WOOD)
+	_panel(k, 0, 2.62, 1.2, 0.27, 0.07, Color(0.98, 0.93, 0.8))
+	_put(k.commit(Models.mat_char()), p, PI)
+	var lb := Label3D.new()
+	lb.text = "Keluar"
+	lb.font = UIKit.font(700)
+	lb.font_size = 64
+	lb.outline_size = 0
+	lb.pixel_size = 0.0036
+	lb.modulate = UIKit.INK
+	lb.double_sided = false
+	lb.position = p + Vector3(0, 2.615, -0.09)
+	lb.rotation.y = PI
+	add_child(lb)
 
 func _window(p: Vector3, yaw: float, curtain: Color) -> void:
 	var k := MeshKit.new(5)
@@ -175,7 +204,7 @@ func _home() -> void:
 	for x in [-0.95, -0.35]:
 		k.box(Vector3(x, 0.42, 0.37), Vector3(0.52, 0.66, 0.03), Models.WOOD_L.lightened(0.1))
 		k.ball(Vector3(x + 0.18, 0.5, 0.4), Vector3.ONE * 0.03, Color(0.95, 0.78, 0.35), 4, 6)
-	k.box(Vector3(0.72, 0.45, 0.02), Vector3(0.95, 0.88, 0.76), Color(0.36, 0.36, 0.4))
+	k.box(Vector3(0.72, 0.44, 0.05), Vector3(0.95, 0.86, 0.7), Color(0.36, 0.36, 0.4))
 	k.box(Vector3(0.72, 0.36, 0.41), Vector3(0.62, 0.42, 0.03), Color(0.2, 0.2, 0.22))
 	k.kind = MeshKit.GLOW
 	k.box(Vector3(0.72, 0.33, 0.43), Vector3(0.48, 0.18, 0.02), Color(1, 0.55, 0.2))

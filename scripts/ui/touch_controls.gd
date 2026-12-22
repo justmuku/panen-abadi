@@ -48,6 +48,7 @@ func layout() -> void:
 		"jump": [Vector2(ex + sx * 196 * u, B - 44 * u), 38.0 * u],
 		"eat": [Vector2(ex + sx * 44 * u, B - 206 * u), 38.0 * u],
 		"ride": [Vector2(ex + sx * 200 * u, B - 134 * u), 38.0 * u],
+		"exit": [Vector2(ex + sx * 200 * u, B - 134 * u), 40.0 * u],
 		"rot": [Vector2(ex + sx * 44 * u, B - 206 * u), 40.0 * u],
 		"cancel": [Vector2(ex + sx * 140 * u, B - 190 * u), 36.0 * u],
 	}
@@ -99,6 +100,7 @@ func _shown(id: String) -> bool:
 	match id:
 		"eat": return _can_eat()
 		"ride": return world.can_ride()
+		"exit": return world.inside != "" and not world.decor_mode and world.placing.is_empty()
 		"rot": return not world.placing.is_empty()
 		"cancel": return world.decor_mode or not world.placing.is_empty()
 	return true
@@ -277,6 +279,13 @@ func _draw() -> void:
 				_circle(c, r, Color(0.72, 0.47, 0.28, 0.92), Color(1, 0.98, 0.9, 0.9))
 				_tex("hw_kuda", Rect2(c - Vector2(r, r) * 0.86, Vector2(r, r) * 1.72))
 				_text(f, c + Vector2(0, r + 13), world.ride_label(), 17)
+			"exit":
+				_circle(c, r, Color(0.8, 0.45, 0.3, 0.95), Color(1, 0.98, 0.9, 0.9))
+				draw_rect(Rect2(c + Vector2(-r * 0.42, -r * 0.55), Vector2(r * 0.52, r * 1.1)), Color.WHITE)
+				draw_circle(c + Vector2(-r * 0.04, r * 0.05), r * 0.07, Color(0.8, 0.45, 0.3))
+				draw_line(c + Vector2(r * 0.18, 0), c + Vector2(r * 0.5, 0), Color.WHITE, r * 0.16)
+				draw_colored_polygon(PackedVector2Array([c + Vector2(r * 0.42, -r * 0.26), c + Vector2(r * 0.74, 0), c + Vector2(r * 0.42, r * 0.26)]), Color.WHITE)
+				_text(f, c + Vector2(0, r + 13), "Keluar", 17)
 			"rot", "cancel":
 				_circle(c, r, Color(0.32, 0.55, 0.7, 0.92) if id == "rot" else Color(0.8, 0.36, 0.3, 0.92), Color(1, 0.98, 0.9, 0.9))
 				if id == "rot":

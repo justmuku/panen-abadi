@@ -238,8 +238,14 @@ func run(world: Node) -> String:
 		if id == "toko" and not w.npcs["rina"].room:
 			return "Rina tidak ada di toko pada jam buka"
 		if id != "rumah":
-			w.exit_room()
-			await wait(0.4)
+			# keluar lewat tombol di layar, dari tengah ruangan
+			p.global_position.z -= 2.0
+			await wait(0.2)
+			if not tc._shown("exit"):
+				return "tombol Keluar tidak tampil di %s" % id
+			touch(7, tc._btn["exit"][0], true)
+			touch(7, tc._btn["exit"][0], false)
+			await wait(0.5)
 			if w.inside != "" or absf(p.global_position.z - dp.z) > 2.0:
 				return "gagal keluar dari %s" % id
 	GameState.furni = []

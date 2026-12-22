@@ -155,6 +155,7 @@ func _on_tap(id: String) -> void:
 		"eat": world.use_selected()
 		"rot": world.rotate_piece()
 		"ride": world.ride_button()
+		"exit": world.exit_room()
 		"cancel":
 			if world.placing.is_empty():
 				world.decor_mode = false

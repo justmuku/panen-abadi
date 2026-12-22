@@ -180,6 +180,12 @@ func _ready() -> void:
 			await get_tree().create_timer(0.9).timeout
 			p.global_position.z -= 1.2
 			await snap("in_" + id, 0.8)
+			for yy in [["pintu", PI - 0.35, 0.3], ["dapur", PI + 0.5, 0.3]]:
+				p.cam_yaw = yy[1]
+				p.cam_pitch = yy[2]
+				await snap("in_%s_%s" % [id, yy[0]], 0.5)
+			p.cam_yaw = 0.0
+			p.cam_pitch = 0.62
 			if id == "rumah":
 				GameState.add_item("fr_perapian", 1)
 				w.start_piece("fr_perapian", 3)
