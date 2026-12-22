@@ -1,0 +1,193 @@
+extends RefCounted
+## Memainkan game lewat sentuhan layar tiruan: jalan, kamera, tombol aksi,
+## bertani, menebang, menambang, memancing, dan jalur jalan warga.
+
+var w: Node
+var t: SceneTree
+
+func touch(i: int, p: Vector2, down: bool) -> void:
+	var e := InputEventScreenTouch.new()
+	e.index = i
+	e.position = p
+	e.pressed = down
+	w.get_viewport().push_input(e, true)
+
+func drag(i: int, p: Vector2, rel: Vector2) -> void:
+	var e := InputEventScreenDrag.new()
+	e.index = i
+	e.position = p
+	e.relative = rel
+	w.get_viewport().push_input(e, true)
+
+func wait(s: float) -> void:
+	await t.create_timer(s).timeout
+
+func put(x: float, z: float, yaw: float) -> void:
+	var p = w.local_player()
+	p.global_position = w.at(x, z, 0.1)
+	p.velocity = Vector3.ZERO
+	p.busy = 0.0
+	p.visual.rotation.y = yaw
+	await wait(0.25)
+
+func run(world: Node) -> String:
+	w = world
+	t = w.get_tree()
+	var ui = w.ui
+	await wait(0.4)
+	ui._queue.clear()
+	ui._close_chapter()
+	ui.close_dialogue()
+	ui.close_panel()
+	GameState.hour = 9.0
+	var p = w.local_player()
+	var tc: TouchControls = ui.touch
+	var joy := Vector2(tc.size.x * 0.15, tc.size.y * 0.75)
+	# 1. jalan dengan satu jari
+	await put(62, 74, 0)
+	p.cam_yaw = 0.0
+	var from: Vector3 = p.global_position
+	touch(0, joy, true)
+	drag(0, joy + Vector2(0, 90), Vector2(0, 90))
+	await wait(0.9)
+	if p.global_position.z - from.z < 2.5:
+		return "joystick tidak menggerakkan pemain (%.2f)" % (p.global_position.z - from.z)
+	# 2. jari kedua menggeser kamera sambil tetap berjalan
+	var yaw: float = p.cam_yaw
+	var mid := Vector2(tc.size.x * 0.65, tc.size.y * 0.45)
+	touch(1, mid, true)
+	drag(1, mid + Vector2(80, 0), Vector2(80, 0))
+	if is_equal_approx(yaw, p.cam_yaw) or p.move_vec.length() < 0.5:
+		return "kamera dan joystick tidak bisa bersamaan"
+	touch(1, mid, false)
+	# 3. jari kedua menekan lompat sambil jalan
+	touch(2, tc._btn["jump"][0], true)
+	await wait(0.1)
+	if p.velocity.y < 1.0:
+		return "tombol lompat tidak jalan saat joystick ditekan"
+	touch(2, tc._btn["jump"][0], false)
+	touch(0, joy, false)
+	await wait(0.8)
+	if p.move_vec != Vector2.ZERO:
+		return "joystick tidak berhenti saat dilepas"
+	# 4. bertani lewat tombol aksi
+	GameState.energy = 100.0
+	GameState.plots.erase("20")
+	w.refresh_plots()
+	var c: Vector2 = w.plot_position(20)
+	for step in ["Cangkul", "Tanam", "Siram"]:
+		await put(c.x, c.y + 1.1, PI)
+		if step == "Tanam":
+			GameState.add_item("benih_kentang", 1)
+			await wait(0.2)
+		if str(w.target.get("label", "")) != step:
+			return "aksi petak salah: %s, harusnya %s" % [w.target.get("label", "-"), step]
+		touch(3, tc._btn["action"][0], true)
+		touch(3, tc._btn["action"][0], false)
+		await wait(1.0)
+	var pl: Dictionary = GameState.plots.get("20", {})
+	if str(pl.get("c", "")) != "kentang" or int(pl.get("w", 0)) != 1:
+		return "bertani lewat tombol gagal: %s" % pl
+	pl["r"] = 1
+	w.refresh_plots()
+	await put(c.x, c.y + 1.1, PI)
+	var had := GameState.count_item("kentang")
+	w.do_action()
+	await wait(0.9)
+	if GameState.count_item("kentang") <= had:
+		return "panen gagal"
+	# tanaman mati bisa dibersihkan
+	GameState.plots["20"] = {"c": "kentang", "g": 2, "w": 0, "r": -1}
+	w.refresh_plots()
+	await put(c.x, c.y + 1.1, PI)
+	w.do_action()
+	await wait(0.9)
+	if str(GameState.plots["20"]["c"]) != "":
+		return "tanaman mati tidak bisa dibersihkan"
+	# 5. tahan tombol untuk menebang sampai tumbang
+	GameState.add_item("kapak", 1)
+	GameState.add_item("linggis", 1)
+	var tr := -1
+	for i in w.tree_pos.size():
+		var q: Vector3 = w.tree_pos[i]
+		if q.x > -40 and absf(q.y) < 1.0 and w.terrain.slope(q.x, q.z) < 0.2:
+			tr = i
+			break
+	var tp: Vector3 = w.tree_pos[tr]
+	await put(tp.x, tp.z + 1.4, PI)
+	if str(w.target.get("kind", "")) != "tree":
+		return "pohon tidak terdeteksi: %s" % w.target
+	touch(4, tc._btn["action"][0], true)
+	await wait(3.2)
+	touch(4, tc._btn["action"][0], false)
+	if int(GameState.trees[str(tr)]["a"]) != 0 or GameState.count_item("kayu") < 13:
+		return "menebang dengan menahan tombol gagal"
+	# 6. sungai tidak bisa diseberangi, tepinya bisa dipancingi
+	await put(-50.5, 34, -PI / 2)
+	p.move_vec = Vector2.ZERO
+	p.cam_yaw = PI / 2
+	touch(0, joy, true)
+	drag(0, joy + Vector2(0, -90), Vector2(0, -90))
+	await wait(2.5)
+	touch(0, joy, false)
+	if p.global_position.x < -57.5:
+		return "pemain bisa masuk sungai (x=%.1f)" % p.global_position.x
+	GameState.add_item("pancing", 1)
+	GameState.energy = 100.0
+	p.visual.rotation.y = -PI / 2
+	await wait(0.3)
+	if str(w.target.get("kind", "")) != "fish":
+		return "tepi sungai tidak bisa dipancingi (x=%.1f, %s)" % [p.global_position.x, w.target]
+	w.do_action()
+	await wait(0.8)
+	w.fishing["t"] = 0.0
+	await wait(0.15)
+	touch(5, mid, true)
+	touch(5, mid, false)
+	if str(w.fishing.get("state", "")) != "reel":
+		return "umpan tidak bisa disambar: %s" % w.fishing
+	for i in 5:
+		if w.fishing.is_empty():
+			break
+		ui._reel_t = ui._reel_zone + ui._reel_w * 0.5
+		touch(5, mid, true)
+		touch(5, mid, false)
+	if int(GameState.counters.get("fish_total", 0)) != 1 or p.frozen:
+		return "memancing tidak selesai"
+	# 7. dialog: bicara, lanjut, tutup
+	GameState.new_game("Uji", GameState.world_seed)
+	GameState.check_quests()
+	await wait(0.4)
+	ui._queue.clear()
+	ui._close_chapter()
+	w.talk_to_npc("kadir")
+	for i in 14:
+		ui._advance()
+	if ui.dialogue_open:
+		ui.close_dialogue()
+	await wait(0.2)
+	if not GameState.quests_done.has("q01") or p.frozen:
+		return "misi pertama tidak selesai lewat dialog"
+	# 8. semua tujuan jadwal warga harus bisa dicapai
+	for id in NPCActor.SCHEDULE:
+		var home: Array = Content.NPCS[id]["home"]
+		var a := Vector2(home[0], home[1])
+		for s in NPCActor.SCHEDULE[id]:
+			var b := Vector2(s[1], s[2])
+			if w.terrain.slope(b.x, b.y) > 0.4 or w.terrain.slope(a.x, a.y) > 0.4:
+				return "%s berdiri di tebing: %s" % [id, b]
+			var path: PackedVector2Array = w.find_path(a, b)
+			if path.size() < 2 and a.distance_to(b) > 4.0:
+				return "jalur %s ke %s buntu" % [id, b]
+			for q in path:
+				if w.terrain.is_water(q.x, q.y):
+					return "%s berjalan di air %s" % [id, q]
+			a = b
+	for id in Content.PLACES:
+		if id in ["kuil", "hutan"]:
+			continue
+		var pc: Array = Content.PLACES[id]
+		if w.find_path(Vector2(62, 68), Vector2(pc[1], minf(pc[2], 103.0))).size() < 2:
+			return "tempat %s tidak terjangkau dari rumah" % id
+	print("PLAY OK: sentuhan, bertani, menebang, memancing, dialog, dan jalur warga")
+	return ""

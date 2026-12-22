@@ -7,45 +7,40 @@ Dibangun dengan **Godot Engine 4.3** — dan otomatis menjadi **APK** setiap kal
 
 ---
 
-## ✨ Fitur
+## ✨ Fitur (v2.0)
 
-### 🌱 Simulasi kebun
-- **4 musim** (Semi, Panas, Gugur, Dingin) — masing-masing **28 hari**, total **112 hari / tahun**
-- **19 tanaman** musiman + benih, tahap tumbuh, siram, panen, tanaman mati kalau salah musim
-- Pohon buah kebun (apel & jeruk), kandang ayam + telur, kotak panen (jual hasil)
-- Cangkul, penyiram, kapak, linggis dengan **upgrade3 level** (hemat energi & lebih kuat)
-- Tambang2 lapis (besi → emas → batu permata), hutan barat di balik jembatan
+### 📖 Cerita panjang
+- **10 bab utama** tentang tujuh halaman buku harian Kakek Surya, ditambah Kisah Cinta dan cerita warga: **113 misi**
+- **11 warga** dengan wajah, jadwal harian, kesukaan, dan cerita masing-masing. 5 di antaranya bisa dinikahi
+- **Papan Pesanan** memberi 3 permintaan baru tiap pagi, tanpa akhir
+- 10 bundle Balai Desa, 6 festival, rumah 4 tingkat, anak
 
-### 🏡 Kehidupan desa (konten panjang — baru tamat setelah puluhan jam)
-- **35 misi utama dalam6 bab**: kedatangan → balai desa → tambang → cinta → misteri sungai → kehidupan
-- **8 NPC** dengan sapaan musiman, hadiah suka/tidak suka, **event hati2/4/6/8/10 hati**
-- **4 calon pasangan** — bisa **menikah**, pasangan pindah ke rumah, lalu **anak** lahir30 hari kemudian
-- **8 bundle Balai Desa** (sistem seperti Community Center) + hadiah besar
-- **6 festival** per tahun termasuk **Lomba Panen** (bisa menang!), Pesta Panas, Festival Salju, Tahun Baru Desa
-- Upgrade rumah3 level, resep masak, ramuan energi, sistem **energi & tidur**
-- Cerita penutup: **Warga Terhormat** & misi epilog "Panen Abadi"
+### 🌱 Kehidupan desa
+- 4 musim x 28 hari, **21 tanaman**, 3 lahan (kebun, lahan selatan, rumah kaca)
+- **Memancing** 10 jenis ikan di sungai dan laut
+- Ayam dan sapi, memasak 9 hidangan, memetik jamur, herbal, kerang, madu
+- Tambang dua lapis, alat sampai level 3 (cangkul & penyiram bisa 9 petak sekaligus)
+- Peta: desa, pantai, mercusuar, kincir, hutan barat, kuil, tambang
 
-### 🌐 Multiplayer co-op — TANPA server sendiri
-- **Host** membuka room → dapat **kode12 karakter** (contoh: `ABCD-EFGH-JK`)
-- **Teman join** dengan kode itu (atau langsung `IP:port`)
-- Teknologi: **ENet P2P + UPnP otomatis + IP publik** — tidak perlu menyewa/VPS server
-- Satu dunia bersama: kebun, pohon, batu, jembatan, tambang **sinkron**
-- Misi, uang, & pertemanan **masing-masing** (co-op santai, bukan kompetitif)
-- **Chat in-game**, daftar pemain, **password room** opsional
-- **Akun & password** (hash SHA-256 + salt, tersimpan lokal) sebagai identitas multiplayer
-- Tetap bisa **offline** single-player kapan saja
+### 🎨 Tampilan
+- Semua model dirakit lewat kode, tanpa file model besar. Lihat `scripts/world/models.gd`
+- Tokoh bertulang dengan animasi jalan, lari, lompat, mencangkul, menyiram, menebang, menambang, memancing
+- Musim mengubah daun dan rumput, salju menumpuk di atap, jendela menyala saat malam
+- 3 tingkat grafis: Hemat, Seimbang, Indah
+
+### 🌐 Main bareng tanpa server
+- Host membuka room dan membagikan **kode 12 karakter**. ENet P2P + UPnP
+- Semua pemain harus memakai versi yang sama (v2.0 tidak bisa masuk room v1.0)
 
 ### 📱 Kontrol
-| Aksi | Sentuh (Android) | Keyboard (PC) |
+| Aksi | Sentuh | Keyboard |
 |---|---|---|
-| Gerak | Joystick kiri | WASD / Panah |
-| Kamera | Drag layar (area kosong) | Klik kanan + geser |
-| Gunakan (bicara/panen) | Tombol ✔ Gunakan | E |
-| Kerja (cangkul/siram/tebang/tambang) | Tombol ⛏ Kerja | F / Klik kiri |
-| Lompat / Lari | Tombol ⤴ / 🏍 | Spasi / Shift |
-| Hotbar | Tap slot |1-9 |
-| Inventaris / Jurnal | Tombol 🎒 / 📖 | I / J |
-| Chat / Menu | Tombol 💬 / ⚙ | T / Esc |
+| Gerak | Sentuh di mana saja di sisi kiri. Dorong penuh = lari | WASD, Shift lari |
+| Kamera | Geser sisi kanan, cubit untuk zoom | Klik kanan + geser, roda mouse |
+| Aksi | Satu tombol hijau yang berubah sendiri. Tahan untuk mengulang | E / F |
+| Lompat | Tombol biru | Spasi |
+| Pilih barang | Ketuk bilah bawah | 1-8 |
+| Tas, Jurnal, Peta, Menu | Ikon kanan atas | I, J, Esc |
 
 ---
 
@@ -110,7 +105,7 @@ Export manual PC: *Project → Export → Linux/X11 / Windows Desktop*.
 
 **Catatan jaringan:**
 - **Satu WiFi (LAN)**: selalu jalan, kode otomatis memakai IP lokal
-- **Lintas internet**: host membuka port otomatis via **UPnP** (rata-rata router rumahan mendukung). Kalau UPnP gagal (jarang), port **7777/TCP** harus diteruskan (port-forward) ke IP host
+- **Lintas internet**: host membuka port otomatis via **UPnP** (rata-rata router rumahan mendukung). Kalau UPnP gagal (jarang), port **7777/UDP** harus diteruskan (port-forward) ke IP host
 - Kode berisi IP publik host — dibuat otomatis, tidak perlu setting apa pun
 
 ---
@@ -118,43 +113,28 @@ Export manual PC: *Project → Export → Linux/X11 / Windows Desktop*.
 ## 🗂 Struktur proyek
 
 ```
-panen-abadi/
-├── .github/workflows/build-apk.yml   # CI: smoke test → export APK → artefak/release
-├── project.godot                     # konfigurasi (landscape, renderer kompatibel)
-├── export_presets.cfg                # preset ekspor Android + Linux
-├── scenes/main.tscn                  # scene utama
-└── scripts/
-    ├── main.gd                       # pergantian menu ↔ dunia, smoke test
-    ├── autoload/
-    │   ├── game_state.gd             # waktu, musim, uang, energi, inventori, misi, save
-    │   └── multiplayer_manager.gd    # host/join kode, ENet, UPnP, akun, chat, sync
-    ├── world/world.gd                # terrain prosedural, desa, sungai, tambang, musim, cuaca
-    ├── world/farm_plot.gd            # petak kebun & visual tanaman
-    ├── player/player.gd              # pemain + kamera + sinkronisasi jaringan
-    ├── npc/npc.gd                    # NPC berjalan deterministik
-    ├── ui/game_ui.gd                 # HUD, joystick, hotbar, panel, dialog, chat
-    └── ui/main_menu.gd               # menu utama, akun, host/join
+scripts/
+├── main.gd                  # menu <-> dunia, tes otomatis
+├── autoload/content.gd      # data tanaman, barang, ikan, warga, resep, bundle, festival
+├── autoload/story.gd        # semua bab, misi, dan dialog cerita
+├── autoload/game_state.gd   # waktu, misi, tas, simpan-muat
+├── autoload/multiplayer_manager.gd
+├── characters/character_rig.gd  # rangka, bentuk, dan animasi tokoh
+├── world/mesh_kit.gd        # perakit bentuk 3D
+├── world/models.gd          # pohon, rumah, tanaman, barang, hewan
+├── world/terrain.gd         # medan, jalan, sungai, laut
+├── world/world.gd           # penempatan, siang-malam, aksi pemain
+├── ui/                      # kontrol sentuh, panel, ikon, menu
+└── dev/                     # tes main otomatis & pengambil gambar
 ```
 
-### Menambah konten tanpa menyentuh sistem
-Semua data ada di **`scripts/autoload/content.gd`**:
-- Tanaman baru → tambah entri di `CROPS`
-- NPC / dialog → `NPCS` + `HEART_EVENTS`
-- Misi baru → `QUESTS` (sudah ada35)
-- Bundle → `BUNDLES`, Festival → `FESTIVALS`, Resep → `RECIPES`
+**Menambah misi:** tambah satu baris di `story.gd`. Tes otomatis akan gagal kalau misinya tidak bisa diselesaikan.
+
+**Tes:** `godot --headless --path . -- --smoke` memainkan game lewat sentuhan tiruan dan menamatkan semua misi.
 
 ### Save
-- Single player: `user://save_panen_abadi.json` (otomatis saat tidur & manual di rumah)
-- Multiplayer: progres per pemain disimpan lokal; dunia mengikuti host
-
----
-
-## 🗺 Roadmap (ide pengembangan lanjutan)
-- **Grafis realistis**: model karakter/gedung/terrain bisa diganti model **glTF (.glb)** hasil Blender → taruh di `assets/` → ganti mesh sederhana sekarang
-- Fishing, mining deeper, hewan besar (sapi/kambing), rumah kaca
-- Musik & SFX (proyek sekarang sengaja sunyi dulu agar build ringan & stabil)
-- Server relai opsional untuk router yang tidak mendukung UPnP
-- Save slot ganda & cloud save
+- Sendiri: tersimpan saat tidur, saat aplikasi ditinggalkan, dan lewat menu
+- Bareng: progres tidak disimpan
 
 ---
 

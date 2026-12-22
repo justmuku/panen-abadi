@@ -10,7 +10,7 @@ signal players_changed
 signal kicked(reason: String)
 signal welcome_received
 
-const PROTO := "1.0"
+const PROTO := "2.0"
 const PORT := 7777
 const B32 := "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 const ACCOUNTS_PATH := "user://accounts.json"
@@ -87,9 +87,9 @@ func _hash_pw(salt: String, pw: String) -> String:
 func register_account(u: String, pw: String) -> String:
 	u = u.strip_edges()
 	if u.length() < 3 or u.length() > 16:
-		return "Nama akun3-16 karakter."
+		return "Nama akun 3-16 karakter."
 	if pw.length() < 4:
-		return "Password minimal4 karakter."
+		return "Password minimal 4 karakter."
 	var accs := _read_accounts()
 	if accs.has(u):
 		return "Akun sudah dipakai."
@@ -254,7 +254,7 @@ func _upnp_thread(port: int) -> void:
 	var ok := false
 	var u := UPNP.new()
 	if u.discover(2500) == OK:
-		if u.add_port_mapping(port, port, "PanenAbadi", "TCP") == OK:
+		if u.add_port_mapping(port, port, "PanenAbadi", "UDP") == OK:
 			ok = true
 	call_deferred("_upnp_done", ok)
 
@@ -272,7 +272,7 @@ func _upnp_done(ok: bool) -> void:
 func join_code(code: String, password: String) -> String:
 	var d := decode_code(code)
 	if d.is_empty():
-		return "Kode tidak valid. Periksa lagi12 karakter kode host."
+		return "Kode tidak valid. Periksa lagi 12 karakter kode host."
 	return join_address(str(d["ip"]), int(d["port"]), password)
 
 func join_address(ip: String, port: int, password: String) -> String:
@@ -492,6 +492,9 @@ func request_wflag(k: String) -> void:
 # --- waktu & hari ---
 @rpc("authority", "reliable")
 func day_sync(payload: Dictionary) -> void:
+	# pakan hari kemarin masih tersimpan di sini, jadi telur & susu client dihitung dulu
+	GameState.day = int(payload.get("day", GameState.day))
+	GameState.new_day_local()
 	GameState.apply_shared(payload)
 
 @rpc("authority", "unreliable")

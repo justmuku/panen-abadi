@@ -84,7 +84,7 @@ jobs:
 
       - name: 🧪 Smoke test (jalankan game headless)
         run: |
-          godot --headless --path . -- --smoke
+          timeout 300 godot --headless --path . -- --smoke
 
       - name: 🧪 Multiplayer smoke test (host + join via localhost)
         run: |

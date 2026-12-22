@@ -6,11 +6,19 @@ const MenuScript := preload("res://scripts/ui/main_menu.gd")
 
 var world: Node = null
 var menu: Control = null
+var backdrop: Node3D = null
 
 func _ready() -> void:
+	add_child(IconAtlas.new())
 	show_menu()
+	# host menutup room: kembali ke menu supaya simpanan pribadi tidak tertimpa dunia host
+	MultiplayerManager.kicked.connect(func(r):
+		if world:
+			show_menu.call_deferred(r))
 	var args := OS.get_cmdline_user_args()
-	if args.has("--smoke"):
+	if args.has("--shots"):
+		add_child(load("res://scripts/dev/shots.gd").new())
+	elif args.has("--smoke"):
 		_run_smoke()
 	elif args.has("--smoke-host"):
 		_run_host_smoke()
@@ -27,6 +35,9 @@ func show_menu(reason: String = "") -> void:
 	world = null
 	if menu and is_instance_valid(menu):
 		menu.queue_free()
+	if backdrop == null:
+		backdrop = preload("res://scripts/ui/menu_backdrop.gd").new()
+		add_child(backdrop)
 	menu = MenuScript.new()
 	add_child(menu)
 	if reason != "":
@@ -36,6 +47,9 @@ func _start_world() -> void:
 	if menu and is_instance_valid(menu):
 		menu.queue_free()
 	menu = null
+	if backdrop:
+		backdrop.queue_free()
+		backdrop = null
 	world = WorldScript.new()
 	world.name = "World"
 	add_child(world)
@@ -66,12 +80,10 @@ func start_host(password: String) -> void:
 
 func enter_world_mp() -> void:
 	# dipanggil saat welcome dari host diterima (client)
-	if GameState.hotbar.is_empty():
-		# pemain baru tanpa save: beri alat dasar
-		GameState.add_item("cangkul", 1)
-		GameState.add_item("kaleng", 1)
-		GameState.hotbar = ["cangkul", "kaleng"]
-		GameState.selected_slot = 0
+	# simpan dunia milik host, lalu mulai catatan pribadi yang baru
+	var shared := GameState.serialize_shared()
+	GameState.new_game(MultiplayerManager.current_account if MultiplayerManager.current_account != "" else GameState.player_name)
+	GameState.apply_shared(shared)
 	_start_world()
 	MultiplayerManager.rpc_id(1, "client_ready")
 
@@ -113,39 +125,49 @@ func _run_smoke() -> void:
 		print("SMOKE FAIL: world not created")
 		get_tree().quit(1)
 		return
-	# uji sistem inti
+	# simpan-muat & kode room
 	GameState.add_item("kayu", 10)
-	GameState.add_item("benih_kentang", 3)
-	GameState.plots["0"] = {"c": "kentang", "g": 2, "w": 1, "r": 0}
-	GameState.bump("till", 6)
-	GameState.check_quests()
 	var ok_save := GameState.save_game()
 	var ok_load := GameState.load_game()
 	var code := MultiplayerManager.encode_code("203.0.113.7", 7777)
 	var dec := MultiplayerManager.decode_code(code)
-	print("SMOKE: save=%s load=%s code=%s decoded=%s" % [ok_save, ok_load, code, dec])
-	if not ok_save or not ok_load or dec.is_empty() or str(dec.get("ip", "")) != "203.0.113.7":
-		print("SMOKE FAIL: save/code roundtrip")
-		get_tree().quit(1)
-		return
-	# uji pertumbuhan tanaman (panen siap setelah disiram &1 hari)
+	if not ok_save or not ok_load or GameState.count_item("kayu") != 10 or str(dec.get("ip", "")) != "203.0.113.7":
+		return _fail("simpan-muat / kode room")
+	# pertumbuhan tanaman
 	GameState.plots["1"] = {"c": "kentang", "g": 4, "w": 1, "r": 0}
-	GameState.flags["talk_kadir"] = true
-	GameState.check_quests()
-	var quest_ok: bool = GameState.quests_done.has("q01")
+	GameState.plots["2"] = {"c": "kentang", "g": 1, "w": 0, "r": 0}
 	GameState.advance_day_from_host()
-	var p1 = GameState.plots.get("1", {})
-	var growth_ok: bool = int(p1.get("r", 0)) == 1
-	print("SMOKE: growth_ok=%s quest_ok=%s" % [growth_ok, quest_ok])
-	if not growth_ok or not quest_ok:
-		print("SMOKE FAIL: growth/quest logic")
-		get_tree().quit(1)
-		return
-	await get_tree().create_timer(3.0).timeout
-	print("SMOKE OK: day=%d season=%s money=%d plots=%d quests_done=%d" % [
-		GameState.day, Content.SEASONS[GameState.season_idx()], GameState.money,
-		GameState.plots.size(), GameState.quests_done.size()])
+	if int(GameState.plots["1"]["r"]) != 1 or int(GameState.plots["2"]["g"]) != 1:
+		return _fail("pertumbuhan tanaman")
+	# semua model & ikon harus bisa dibuat
+	for id in IconAtlas.all_ids():
+		if Models.item(id).get_surface_count() == 0:
+			return _fail("model barang " + id)
+	for c in Content.CROPS:
+		for st in 4:
+			Models.crop(c, st)
+	# semua panel harus bisa dibuka
+	for p in ["inventory", "craft", "friends", "diary", "shop", "sell", "journal", "orders", "bundles", "map", "pause", "settings"]:
+		world.ui.toggle_panel(p)
+		await get_tree().process_frame
+		world.ui.close_panel()
+	var perr: String = await load("res://scripts/dev/play_test.gd").new().run(world)
+	if perr != "":
+		return _fail(perr)
+	var err: String = await load("res://scripts/dev/story_test.gd").new().run(world)
+	if err != "":
+		return _fail(err)
+	# empat musim berjalan tanpa error
+	for d in 30:
+		GameState.day += 3
+		GameState.advance_day_from_host()
+		await get_tree().process_frame
+	print("SMOKE OK: hari=%d misi_selesai=%d" % [GameState.day, GameState.quests_done.size()])
 	get_tree().quit(0)
+
+func _fail(why: String) -> void:
+	print("SMOKE FAIL: ", why)
+	get_tree().quit(1)
 
 # ---------------------------------------------------------------------------
 # Smoke test multiplayer dua proses (dipakai CI): host menunggu joiner + chat

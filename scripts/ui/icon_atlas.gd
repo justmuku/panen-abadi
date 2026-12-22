@@ -1,0 +1,89 @@
+class_name IconAtlas
+extends Node
+## Ikon barang dan potret warga dipotret sekali dari model 3D aslinya.
+
+const CELL := 128
+const COLS := 10
+static var _index := {}
+static var _vp: SubViewport
+static var _pvp: SubViewport
+static var _cache := {}
+
+static func all_ids() -> Array:
+	var ids: Array = []
+	for d in [Content.TOOLS, Content.CROPS, Content.ITEMS, Content.FISH]:
+		ids.append_array(d.keys())
+	for c in Content.CROPS:
+		ids.append("benih_" + c)
+	return ids
+
+func _ready() -> void:
+	var ids := all_ids()
+	_vp = _make_view(Vector2i(CELL * COLS, CELL * COLS), COLS)
+	for i in ids.size():
+		_index[ids[i]] = i
+		var n := Models.node(Models.item(ids[i]))
+		n.position = _cell_pos(i, COLS, COLS)
+		if not Content.TOOLS.has(ids[i]) and not Content.FISH.has(ids[i]):
+			n.rotation = Vector3(0.38, -0.45, 0)
+		n.scale = Vector3.ONE * (0.92 if not Content.FISH.has(ids[i]) else 0.78)
+		_vp.add_child(n)
+	_pvp = _make_view(Vector2i(1024, 768), 3)
+	var np: Array = Content.NPCS.keys()
+	for i in np.size():
+		_index["npc_" + str(np[i])] = i
+		var rig := CharacterRig.new()
+		_pvp.add_child(rig)
+		var look: Dictionary = NPCActor.LOOKS[np[i]].duplicate()
+		look["scale"] = 1.0
+		rig.build(look)
+		rig.set_process(false)
+		rig.scale = Vector3.ONE * 1.42
+		rig.position = _cell_pos(i, 4, 3) + Vector3(0, -1.93, 0)
+		rig.rotation = Vector3(0.05, -0.28, 0)
+
+func _make_view(size: Vector2i, rows: int) -> SubViewport:
+	var v := SubViewport.new()
+	v.size = size
+	v.transparent_bg = true
+	v.own_world_3d = true
+	v.msaa_3d = Viewport.MSAA_4X
+	v.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(v)
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = rows
+	cam.position = Vector3(0, 0, 10)
+	v.add_child(cam)
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0, 0, 0, 0)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.85, 0.88, 1.0)
+	env.ambient_light_energy = 0.7
+	cam.environment = env
+	var l := DirectionalLight3D.new()
+	l.rotation = Vector3(-0.8, -0.6, 0)
+	l.light_energy = 1.15
+	l.light_color = Color(1, 0.97, 0.9)
+	v.add_child(l)
+	return v
+
+func _cell_pos(i: int, cols: int, rows: int) -> Vector3:
+	return Vector3((i % cols) + 0.5 - cols * 0.5, rows * 0.5 - int(i / cols) - 0.5, 0)
+
+static func tex(id: String) -> Texture2D:
+	if _cache.has(id):
+		return _cache[id]
+	if not _index.has(id) or _vp == null:
+		return null
+	var i: int = _index[id]
+	var a := AtlasTexture.new()
+	if id.begins_with("npc_"):
+		a.atlas = _pvp.get_texture()
+		a.region = Rect2((i % 4) * 256, int(i / 4) * 256, 256, 256)
+	else:
+		a.atlas = _vp.get_texture()
+		a.region = Rect2((i % COLS) * CELL, int(i / COLS) * CELL, CELL, CELL)
+	_cache[id] = a
+	return a

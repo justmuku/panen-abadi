@@ -1,11 +1,12 @@
 class_name PlayerActor
 extends CharacterBody3D
-## Pemain: lokal (kamera+input) atau remote (interpolasi dari jaringan).
+## Pemain: lokal (kamera + input) atau remote (interpolasi dari jaringan).
 
-const SPEED_WALK := 4.4
-const SPEED_RUN := 6.8
-const GRAVITY := 18.0
-const JUMP_V := 6.5
+const SPEED_WALK := 3.2
+const SPEED_RUN := 6.4
+const GRAVITY := 20.0
+const JUMP_V := 7.0
+const LOOK := {"hat": "caping", "hair": "short", "scarf": Color(0.85, 0.32, 0.27), "pants": Color(0.33, 0.42, 0.62)}
 
 var peer_id := 1
 var pname := "Petani"
@@ -13,19 +14,25 @@ var is_local := false
 var world_ref: Node = null
 
 var visual: Node3D
+var rig: CharacterRig
 var cam_pivot: Node3D
 var spring: SpringArm3D
 var cam: Camera3D
 var name_label: Label3D
 
 var cam_yaw := 0.0
-var cam_pitch := 0.32
-var move_vec := Vector2.ZERO      # dari joystick (x kanan, y maju)
-var sprint_touch := false
+var cam_pitch := 0.42
+var cam_dist := 5.6
+var move_vec := Vector2.ZERO      # dari joystick, panjang 0..1
+var frozen := false               # dialog, panel, memancing
+var busy := 0.0                   # sedang melakukan gerakan kerja
+var _look_idle := 9.0
+var _shake := 0.0
 var _send_timer := 0.0
 var _target_pos := Vector3.ZERO
 var _target_yaw := 0.0
 var _has_remote_target := false
+var _dust: CPUParticles3D
 
 func setup(id: String, display_name: String, local: bool, p_world: Node) -> void:
 	peer_id = int(id)
@@ -36,116 +43,131 @@ func setup(id: String, display_name: String, local: bool, p_world: Node) -> void
 func _ready() -> void:
 	name = str(peer_id)
 	set_multiplayer_authority(peer_id)
+	collision_layer = 0
+	collision_mask = 3 if is_local else 0
+	floor_snap_length = 0.35
+	floor_max_angle = deg_to_rad(48)
 
 	var col := CollisionShape3D.new()
 	var shape := CapsuleShape3D.new()
-	shape.radius = 0.32
-	shape.height = 1.6
+	shape.radius = 0.3
+	shape.height = 1.5
 	col.shape = shape
-	col.position.y = 0.8
+	col.position.y = 0.75
 	add_child(col)
 
 	visual = Node3D.new()
 	add_child(visual)
-
-	var torso := MeshInstance3D.new()
-	var tm := CapsuleMesh.new()
-	tm.radius = 0.3
-	tm.height = 1.15
-	torso.mesh = tm
-	var tmat := StandardMaterial3D.new()
-	tmat.albedo_color = _shirt_color()
-	tmat.roughness = 0.85
-	torso.material_override = tmat
-	torso.position.y = 0.75
-	visual.add_child(torso)
-
-	var head := MeshInstance3D.new()
-	var hm := SphereMesh.new()
-	hm.radius = 0.26
-	hm.height = 0.52
-	head.mesh = hm
-	var hmat := StandardMaterial3D.new()
-	hmat.albedo_color = Color(0.96, 0.8, 0.64)
-	hmat.roughness = 0.75
-	head.material_override = hmat
-	head.position.y = 1.55
-	visual.add_child(head)
-
-	# topi jerami kecil khas petani
-	var hat := MeshInstance3D.new()
-	var hatm := CylinderMesh.new()
-	hatm.top_radius = 0.34
-	hatm.bottom_radius = 0.34
-	hatm.height = 0.08
-	hat.mesh = hatm
-	var hatmat := StandardMaterial3D.new()
-	hatmat.albedo_color = Color(0.85, 0.72, 0.4)
-	hat.material_override = hatmat
-	hat.position.y = 1.76
-	visual.add_child(hat)
+	rig = CharacterRig.new()
+	visual.add_child(rig)
+	var look := LOOK.duplicate()
+	look["shirt"] = _shirt_color()
+	rig.build(look)
 
 	name_label = Label3D.new()
 	name_label.text = pname
 	name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	name_label.font_size = 44
-	name_label.outline_size = 8
-	name_label.pixel_size = 0.006
-	name_label.position.y = 2.2
+	name_label.font = UIKit.font(600)
+	name_label.font_size = 40
+	name_label.outline_size = 12
+	name_label.pixel_size = 0.0052
+	name_label.position.y = 2.15
+	name_label.visible = not is_local
 	add_child(name_label)
 
+	_dust = CPUParticles3D.new()
+	_dust.amount = 10
+	_dust.lifetime = 0.5
+	_dust.emitting = false
+	_dust.mesh = world_ref.puff_mesh() if world_ref else null
+	_dust.direction = Vector3(0, 1, 0)
+	_dust.spread = 60.0
+	_dust.initial_velocity_min = 0.3
+	_dust.initial_velocity_max = 0.9
+	_dust.gravity = Vector3(0, -0.6, 0)
+	_dust.scale_amount_min = 0.5
+	_dust.scale_amount_max = 1.1
+	_dust.color = Color(0.85, 0.75, 0.6)
+	_dust.position.y = 0.08
+	add_child(_dust)
 	if is_local:
 		_build_camera()
 		_target_pos = global_position
 
 func _shirt_color() -> Color:
 	var h: int = abs(hash(pname)) % 360
-	var c := Color.from_hsv(float(h) / 360.0, 0.45, 0.75)
-	return c
+	return Color.from_hsv(float(h) / 360.0, 0.42, 0.88)
 
 func _build_camera() -> void:
 	cam_pivot = Node3D.new()
-	cam_pivot.position = Vector3(0, 1.45, 0)
+	cam_pivot.top_level = true
 	add_child(cam_pivot)
-
+	cam_pivot.global_position = global_position + Vector3(0, 1.35, 0)
 	spring = SpringArm3D.new()
-	spring.spring_length = 4.2
+	spring.spring_length = cam_dist
 	spring.margin = 0.25
-	spring.rotation.x = cam_pitch
+	spring.collision_mask = 1   # pohon & pagar (lapis 2) tidak mendorong kamera
+	var sp := SphereShape3D.new()
+	sp.radius = 0.2
+	spring.shape = sp
 	cam_pivot.add_child(spring)
-
 	cam = Camera3D.new()
 	cam.current = true
-	cam.fov = 62.0
+	cam.fov = 58.0
+	cam.far = 420.0
+	cam.near = 0.15
 	spring.add_child(cam)
 	spring.add_excluded_object(get_rid())
 
 func set_look_delta(dx: float, dy: float) -> void:
 	if not is_local:
 		return
-	var sens := 0.0035
-	cam_yaw -= dx * sens
-	cam_pitch = clampf(cam_pitch + dy * sens, -0.2, 1.1)
+	var sens := 0.0052 * float(GameState.settings["sens"])
+	cam_yaw = wrapf(cam_yaw - dx * sens, -PI, PI)
+	cam_pitch = clampf(cam_pitch + dy * sens * 0.75, 0.02, 1.25)
+	_look_idle = 0.0
 
-func _unhandled_input(event: InputEvent) -> void:
-	if not is_local:
-		return
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		set_look_delta(event.relative.x, event.relative.y)
-	if event.is_action_pressed("interact"):
-		interact_pressed()
-	elif event.is_action_pressed("tool"):
-		tool_pressed()
-	elif event.is_action_pressed("jump") and is_on_floor():
+func zoom(f: float) -> void:
+	cam_dist = clampf(cam_dist * f, 3.0, 11.0)
+
+func shake(amt: float) -> void:
+	if GameState.settings["shake"]:
+		_shake = maxf(_shake, amt)
+
+func jump() -> void:
+	if is_on_floor() and not frozen and busy <= 0.0:
 		velocity.y = JUMP_V
+		puff(6)
 
-func interact_pressed() -> void:
-	if world_ref:
-		world_ref.do_interact()
+func puff(_n: int = 6) -> void:
+	_dust.restart()
+	_dust.one_shot = true
+	_dust.emitting = true
 
-func tool_pressed() -> void:
-	if world_ref:
-		world_ref.do_tool()
+func face_to(p: Vector3) -> void:
+	var d := p - global_position
+	if Vector2(d.x, d.z).length() > 0.05:
+		create_tween().tween_property(visual, "rotation:y", visual.rotation.y + angle_difference(visual.rotation.y, atan2(d.x, d.z)), 0.12)
+
+func facing() -> Vector3:
+	return Vector3(sin(visual.rotation.y), 0, cos(visual.rotation.y))
+
+func _process(delta: float) -> void:
+	if not is_local or cam_pivot == null:
+		return
+	_look_idle += delta
+	var tgt := global_position + Vector3(0, 1.35, 0)
+	var pos := cam_pivot.global_position
+	pos = pos.lerp(tgt, 1.0 - exp(-16.0 * delta))
+	if pos.distance_to(tgt) > 6.0:
+		pos = tgt
+	_shake = maxf(0.0, _shake - delta * 0.9)
+	cam_pivot.global_position = pos
+	cam_pivot.rotation.y = cam_yaw
+	spring.rotation.x = -cam_pitch
+	spring.spring_length = lerpf(spring.spring_length, cam_dist, 1.0 - exp(-8.0 * delta))
+	cam.h_offset = sin(Time.get_ticks_msec() * 0.07) * _shake * 0.25
+	cam.v_offset = cos(Time.get_ticks_msec() * 0.09) * _shake * 0.25
 
 func _physics_process(delta: float) -> void:
 	if is_local:
@@ -155,48 +177,69 @@ func _physics_process(delta: float) -> void:
 		_remote_move(delta)
 
 func _local_move(delta: float) -> void:
-	if cam_pivot:
-		cam_pivot.rotation.y = cam_yaw
-		spring.rotation.x = cam_pitch
-
+	busy = maxf(0.0, busy - delta)
 	var k := Vector2.ZERO
-	if Input.is_action_pressed("move_forward"):
-		k.y -= 1
-	if Input.is_action_pressed("move_back"):
-		k.y += 1
-	if Input.is_action_pressed("move_left"):
-		k.x -= 1
-	if Input.is_action_pressed("move_right"):
-		k.x += 1
-	if move_vec.length_squared() > 0.05:
-		k = move_vec
-	k = k.limit_length(1.0)
-
-	var yaw := cam_yaw
+	var run := false
+	if not frozen:
+		k = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+		run = Input.is_action_pressed("sprint")
+		if move_vec.length() > 0.08:
+			k = move_vec
+			run = false
+	var amt := minf(k.length(), 1.0)
+	var spd := 0.0
 	var dir := Vector3.ZERO
-	if k.length_squared() > 0.001:
-		var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
-		var right := Vector3(cos(yaw), 0, -sin(yaw))
-		dir = (fwd * -k.y + right * k.x)
-		dir = dir.normalized()
-
-	var sprint := Input.is_action_pressed("sprint") or sprint_touch
-	var spd := SPEED_RUN if sprint else SPEED_WALK
-	velocity.x = dir.x * spd
-	velocity.z = dir.z * spd
-	if not is_on_floor():
+	if amt > 0.02:
+		var fwd := Vector3(-sin(cam_yaw), 0, -cos(cam_yaw))
+		var right := Vector3(cos(cam_yaw), 0, -sin(cam_yaw))
+		dir = (fwd * -k.y + right * k.x).normalized()
+		# dorong sedikit = jalan, dorong penuh = lari
+		if move_vec.length() > 0.08:
+			spd = lerpf(1.2, SPEED_WALK, clampf(amt / 0.6, 0.0, 1.0)) if amt < 0.8 else lerpf(SPEED_WALK, SPEED_RUN, (amt - 0.8) / 0.2)
+		else:
+			spd = SPEED_RUN if run else SPEED_WALK
+		if GameState.energy < 5.0:
+			spd *= 0.7
+		if busy > 0.0:
+			spd *= 0.12
+		if GameState.settings["follow"] and _look_idle > 1.0 and move_vec.length() > 0.2:
+			cam_yaw = wrapf(cam_yaw - k.x * 1.15 * delta, -PI, PI)
+	var want := dir * spd
+	var acc := 1.0 - exp(-(13.0 if is_on_floor() else 4.0) * delta)
+	velocity.x = lerpf(velocity.x, want.x, acc)
+	velocity.z = lerpf(velocity.z, want.z, acc)
+	if world_ref:
+		var tr: Terrain = world_ref.terrain
+		var ahead := 0.45
+		if absf(velocity.x) > 0.01 and tr.is_water(global_position.x + signf(velocity.x) * ahead, global_position.z):
+			velocity.x = 0.0
+		if absf(velocity.z) > 0.01 and tr.is_water(global_position.x, global_position.z + signf(velocity.z) * ahead):
+			velocity.z = 0.0
+		if global_position.y < tr.ground_y(global_position.x, global_position.z) - 1.5:
+			global_position.y = tr.floor_y(global_position.x, global_position.z) + 0.3
+			velocity.y = 0.0
+	var was_air := not is_on_floor()
+	var fall := velocity.y
+	if was_air:
 		velocity.y -= GRAVITY * delta
 	move_and_slide()
-
-	if dir.length_squared() > 0.001:
-		var want := atan2(dir.x, dir.z)
-		visual.rotation.y = lerp_angle(visual.rotation.y, want, 1.0 - exp(-12.0 * delta))
+	if was_air and is_on_floor() and fall < -4.0:
+		puff()
+	if dir != Vector3.ZERO and busy <= 0.0:
+		visual.rotation.y = lerp_angle(visual.rotation.y, atan2(dir.x, dir.z), 1.0 - exp(-13.0 * delta))
+	var hv := Vector2(velocity.x, velocity.z).length()
+	rig.speed = hv
+	rig.airborne = not is_on_floor() and absf(velocity.y) > 2.0
 
 func _remote_move(delta: float) -> void:
 	if _has_remote_target:
 		var t := 1.0 - exp(-14.0 * delta)
+		var old := global_position
 		global_position = global_position.lerp(_target_pos, t)
 		visual.rotation.y = lerp_angle(visual.rotation.y, _target_yaw, t)
+		var v := (global_position - old) / maxf(delta, 0.001)
+		rig.speed = lerpf(rig.speed, Vector2(v.x, v.z).length(), 0.3)
+		rig.airborne = v.y > 2.0
 
 func _send_pos(delta: float) -> void:
 	if not is_local or MultiplayerManager.mode == "offline":
@@ -231,9 +274,6 @@ func fwd_pos(from_id: int, p: Vector3, y: float) -> void:
 	if MultiplayerManager.mode == "client" and s != 1:
 		return
 	if from_id == peer_id:
-		return
-	if str(from_id) != name:
-		return
-	_target_pos = p
-	_target_yaw = y
-	_has_remote_target = true
+		_target_pos = p
+		_target_yaw = y
+		_has_remote_target = true

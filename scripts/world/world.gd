@@ -1,61 +1,83 @@
 class_name World
 extends Node3D
-## Dunia3D prosedural: terrain, desa, kebun, hutan, tambang, sungai,
-## siklus siang/malam, musim, cuaca, dan seluruh interaksi gameplay.
+## Dunia 3D: membangun desa, menjalankan siang/malam, musim, cuaca,
+## mencari sasaran aksi terdekat, dan menjalankan seluruh interaksi.
 
 const PlayerScript := preload("res://scripts/player/player.gd")
-const PlotScript := preload("res://scripts/world/farm_plot.gd")
 const NPCScript := preload("res://scripts/npc/npc.gd")
 const UIScript := preload("res://scripts/ui/game_ui.gd")
 
 var ui: Control
-
-var terrain_mat: StandardMaterial3D
-var sky_mat: ProceduralSkyMaterial
+var terrain: Terrain
 var sun: DirectionalLight3D
 var env_node: WorldEnvironment
+var sky: MeshInstance3D
+var sky_mat: ShaderMaterial
 
 var plot_nodes: Array = []
+var soil_mm: MultiMeshInstance3D
 var npcs: Dictionary = {}
 var players_root: Node3D
-var trees_root: Node3D
-var rocks_root: Node3D
 var orchard: Array = []
 var chicken_nodes: Array = []
-
-var tree_pos: Array = []     # Vector3 posisi pohon
-var tree_scale: Array = []
-var tree_colvar: Array = []  # variasi warna0..1
+var cow_nodes: Array = []
+var tree_pos: Array = []
+var tree_nodes: Array = []
+var stump_nodes: Array = []
 var rock_pos: Array = []
-var rock_zone: Array = []    # surface/shallow/deep
-var tree_mm: MultiMeshInstance3D
-var rock_mm: MultiMeshInstance3D
-var canopy_mm: MultiMeshInstance3D
+var rock_zone: Array = []
+var rock_nodes: Array = []
+var forage_nodes: Dictionary = {}   # indeks -> [node, id barang]
 
-var rain: GPUParticles3D
-var snow: GPUParticles3D
+var rain: CPUParticles3D
+var snow: CPUParticles3D
 var festival_marker: Node3D
-var bridge_body: Node3D
-var bridge_barrier: StaticBody3D
-var mine_barrier: StaticBody3D
-var deep_barrier: StaticBody3D
+var bridge_ok: Node3D
+var bridge_broken: Node3D
+var mine_bars: Node3D
+var deep_bars: Node3D
+var greenhouse: Node3D
+var kuil_light: OmniLight3D
+var windmill_blades: Node3D
+var beacon: Node3D
+var lamps: Array = []
+var target_ring: MeshInstance3D
+var quest_arrow: MeshInstance3D
+var bobber: MeshInstance3D
+var line_mesh: MeshInstance3D
+var child_rig: CharacterRig
 
+var target: Dictionary = {}         # sasaran aksi saat ini
+var action_held := false
+var fishing := {}                   # keadaan memancing
+var _nav := AStarGrid2D.new()
+var _blocks: Array = []             # Rect2 rintangan jalur warga
 var _sync_accum := 0.0
-var _house_visual: Node3D
+var _scan := 0.0
+var _slow := 0.0
+var _house_node: Node3D
+var _house_body: StaticBody3D
+var _house_lvl := -1
+var _grass: Array = []
+var _puff: Mesh
+var _sleeping := false
+var _talk_id := ""
 
 func _ready() -> void:
+	terrain = Terrain.new()
+	add_child(terrain)
+	terrain.build()
 	_build_sky()
-	_build_terrain()
-	_build_water()
-	_build_farm()
+	_build_landmarks()
 	_build_village()
+	_build_farm()
 	_build_forest()
 	_build_rocks()
-	_build_kuil()
-	_build_players_root()
-	_build_weather()
-
-	# inisialisasi state dunia (hanya otoritas yang mengisi default)
+	_build_grass()
+	_build_fx()
+	players_root = Node3D.new()
+	players_root.name = "Players"
+	add_child(players_root)
 	if MultiplayerManager.is_authority():
 		for i in tree_pos.size():
 			if not GameState.trees.has(str(i)):
@@ -63,835 +85,840 @@ func _ready() -> void:
 		for i in rock_pos.size():
 			if not GameState.rocks.has(str(i)):
 				GameState.rocks[str(i)] = {"a": 1, "rd": 0, "hp": 3}
-
+	_build_nav()
 	_spawn_npcs()
 	_refresh_all_visuals()
-
+	MultiplayerManager.world = self
 	ui = UIScript.new()
 	add_child(ui)
-	MultiplayerManager.world = self
-
 	GameState.season_changed.connect(_on_season)
 	GameState.day_started.connect(_on_day)
-	GameState.notified.connect(func(t, c): ui.toast(t, c))
+	GameState.quests_changed.connect(_on_quests)
 	_apply_season()
-	_update_barriers()
+	apply_quality()
+	_update_sky()
+	GameState.check_quests.call_deferred()
+
+func gy(x: float, z: float) -> float:
+	return terrain.ground_y(x, z)
+
+func at(x: float, z: float, up: float = 0.0) -> Vector3:
+	return Vector3(x, terrain.ground_y(x, z) + up, z)
+
+func puff_mesh() -> Mesh:
+	if _puff == null:
+		var k := MeshKit.new(1)
+		k.ball(Vector3.ZERO, Vector3.ONE * 0.09, Color.WHITE, 4, 6)
+		_puff = k.commit()
+		var m := StandardMaterial3D.new()
+		m.vertex_color_use_as_albedo = true
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_puff.surface_set_material(0, m)
+	return _puff
 
 # ===========================================================================
-# Langit, cahaya, lingkungan
+# Langit & cahaya
 # ===========================================================================
 func _build_sky() -> void:
 	env_node = WorldEnvironment.new()
 	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	var sky := Sky.new()
-	sky_mat = ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.2, 0.42, 0.75)
-	sky_mat.sky_horizon_color = Color(0.62, 0.75, 0.85)
-	sky_mat.ground_horizon_color = Color(0.62, 0.72, 0.8)
-	sky.sky_material = sky_mat
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.7
+	env.background_mode = Environment.BG_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_white = 1.6
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.65, 0.75, 0.85)
-	env.fog_density = 0.004
+	env.fog_density = 0.0042
+	env.fog_sky_affect = 0.0
 	env_node.environment = env
 	add_child(env_node)
-
 	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 70.0
-	sun.light_energy = 1.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.shadow_blur = 1.4
+	sun.shadow_bias = 0.06
+	sun.shadow_normal_bias = 1.6
 	add_child(sun)
+	sky = MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 360.0
+	sm.height = 720.0
+	sm.radial_segments = 24
+	sm.rings = 14
+	sky.mesh = sm
+	sky_mat = ShaderMaterial.new()
+	sky_mat.shader = preload("res://shaders/sky.gdshader")
+	sky_mat.set_shader_parameter("noise_tex", terrain.noise_tex)
+	sky.material_override = sky_mat
+	sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sky.custom_aabb = AABB(Vector3.ONE * -400, Vector3.ONE * 800)
+	add_child(sky)
 
 func _update_sky() -> void:
 	var t := GameState.hour
-	var day_f := clampf((t - 6.0) / 13.0, 0.0, 1.0)
-	var sun_h := sin(PI * day_f)
-	var night := t >= 19.5 or t < 5.5
-	var dusk := 0.0
-	if (t >= 17.0 and t < 19.5) or (t >= 5.5 and t < 7.5):
-		dusk = 1.0 - absf(t - 18.5) / 1.5 if t >= 17.0 else 1.0 - absf(t - 6.5) / 1.0
-	dusk = clampf(dusk, 0.0, 1.0)
-
-	var elev := 0.18 + sun_h * 1.15
-	if night:
-		elev = 0.5
-	sun.rotation = Vector3(-elev, -PI * 0.5 + day_f * PI, 0)
-	if night:
-		sun.light_energy = 0.14
-		sun.light_color = Color(0.55, 0.65, 1.0)
-	else:
-		sun.light_energy = 0.25 + sun_h * 0.95
-		sun.light_color = Color(1.0, 0.78, 0.55).lerp(Color(1.0, 0.98, 0.93), clampf(sun_h * 1.4, 0, 1))
-
-	var day_top := Color(0.2, 0.42, 0.75)
-	var night_top := Color(0.015, 0.02, 0.06)
-	var day_hor := Color(0.62, 0.75, 0.85)
-	var night_hor := Color(0.05, 0.06, 0.12)
-	var dusk_hor := Color(0.95, 0.6, 0.35)
-	var k := sun_h if not night else 0.0
-	sky_mat.sky_top_color = night_top.lerp(day_top, k)
-	var hor := night_hor.lerp(day_hor, k)
-	hor = hor.lerp(dusk_hor, dusk * 0.75)
-	sky_mat.sky_horizon_color = hor
-	sky_mat.ground_horizon_color = hor.darkened(0.1)
+	var wet := GameState.weather_kind() != "clear"
+	var day := smoothstep(5.2, 7.6, t) * (1.0 - smoothstep(17.6, 19.6, t))
+	var dusk := maxf(0.0, 1.0 - absf(t - 18.2) / 1.5) + maxf(0.0, 1.0 - absf(t - 6.3) / 1.1)
+	dusk = clampf(dusk, 0.0, 1.0) * (0.35 if wet else 1.0)
+	var arc := clampf((t - 5.5) / 13.5, 0.0, 1.0)
+	var el := maxf(sin(PI * arc) * 1.05, 0.2)
+	var night := 1.0 - day
+	if night > 0.6:
+		el = 0.8
+	sun.rotation = Vector3(-el, lerpf(-1.9, 1.1, arc) if night <= 0.6 else 0.5, 0)
+	sun.light_energy = lerpf(0.5, 1.35 if not wet else 0.75, day)
+	sun.light_color = Color(0.55, 0.68, 1.0).lerp(Color(1.0, 0.96, 0.86), day).lerp(Color(1.0, 0.66, 0.38), dusk * 0.65)
+	var top := Color(0.03, 0.05, 0.16).lerp(Color(0.24, 0.52, 0.88) if not wet else Color(0.45, 0.54, 0.62), day).lerp(Color(0.38, 0.32, 0.6), dusk * 0.45)
+	var hor := Color(0.1, 0.13, 0.27).lerp(Color(0.72, 0.87, 0.95) if not wet else Color(0.66, 0.72, 0.76), day).lerp(Color(1.0, 0.64, 0.42), dusk * 0.8)
+	sky_mat.set_shader_parameter("top", top)
+	sky_mat.set_shader_parameter("horizon", hor)
+	sky_mat.set_shader_parameter("sun_dir", sun.global_transform.basis.z)
+	sky_mat.set_shader_parameter("sun_col", sun.light_color)
+	sky_mat.set_shader_parameter("stars", night * (0.0 if wet else 1.0))
+	sky_mat.set_shader_parameter("cover", 0.72 if wet else 0.46)
+	sky_mat.set_shader_parameter("cloud_col", Color(0.13, 0.16, 0.28).lerp(Color(1, 1, 1) if not wet else Color(0.72, 0.75, 0.8), day).lerp(Color(1.0, 0.72, 0.58), dusk * 0.6))
 	var env := env_node.environment
-	env.ambient_light_energy = 0.22 + k * 0.55
 	env.fog_light_color = hor
-	# lampu jendela menyala saat malam
-	if _house_visual:
-		_set_windows_emission(_house_visual, 1.6 if night else 0.15)
+	env.fog_density = 0.008 if wet else 0.0036
+	env.ambient_light_color = Color(0.42, 0.5, 0.8).lerp(Color(0.72, 0.82, 0.95), day).lerp(Color(0.95, 0.72, 0.62), dusk * 0.4)
+	env.ambient_light_energy = lerpf(0.72, 0.62, day)
+	RenderingServer.global_shader_parameter_set("night_glow", smoothstep(0.35, 0.8, night))
+	for l in lamps:
+		l.visible = night > 0.5 and int(GameState.settings["quality"]) > 0
+	if beacon:
+		beacon.visible = night > 0.4 and GameState.wflags.has("mercusuar")
+
+func apply_quality() -> void:
+	var q := int(GameState.settings["quality"])
+	var vp := get_viewport()
+	vp.scaling_3d_scale = [0.6, 0.8, 1.0][q]
+	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
+	sun.shadow_enabled = q > 0
+	sun.directional_shadow_max_distance = [20.0, 36.0, 60.0][q]
+	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][q], true)
+	for g in _grass:
+		g.visible = q > 0
+		g.visibility_range_end = 38.0 if q < 2 else 60.0
+	RenderingServer.global_shader_parameter_set("wind_power", 1.0 if q > 0 else 0.0)
 
 # ===========================================================================
-# Terrain
+# Bangunan
 # ===========================================================================
-func _height(x: float, z: float) -> float:
-	var L: Dictionary = Content.LAYOUT
-	var noise := _noise()
-	var h := noise.get_noise_2d(x, z) * 7.0
-
-	# dataran desa, kebun, rumah, tambang
-	h = _flatten(h, x, z, float(L["village"][0]), float(L["village"][1]), 42.0)
-	h = _flatten(h, x, z, float(L["farm_center"][0]), float(L["farm_center"][1]), 34.0)
-	h = _flatten(h, x, z, float(L["house"][0]), float(L["house"][1]), 22.0)
-	h = _flatten(h, x, z, float(L["mine"][0]), float(L["mine"][1]), 24.0)
-
-	# jalan: desa↔rumah, desa↔jembatan, desa↔tambang
-	var vx := float(L["village"][0])
-	var vz := float(L["village"][1])
-	h = _flatten_road(h, x, z, Vector2(vx, vz), Vector2(float(L["house"][0]), float(L["house"][1])), 4.0)
-	h = _flatten_road(h, x, z, Vector2(vx, vz), Vector2(float(L["river_x"]), float(L["bridge_z"])), 4.5)
-	h = _flatten_road(h, x, z, Vector2(vx, vz), Vector2(float(L["mine"][0]), float(L["mine"][1]) + 14.0), 4.0)
-
-	# sungai
-	var rx := float(L["river_x"])
-	var rw := float(L["river_width"])
-	var rd := absf(x - rx)
-	if rd < rw * 0.75:
-		h = lerpf(h, -3.2, clampf(1.0 - rd / (rw * 0.75), 0.0, 1.0))
-	elif rd < rw * 1.6:
-		var f := (rd - rw * 0.75) / (rw * 0.85)
-		h = lerpf(-1.0, h, f)
-
-	# dinding dunia di tepi
-	var edge := float(L["world_half"])
-	var mdist := maxf(absf(x), absf(z))
-	if mdist > edge - 14.0:
-		var f2 := clampf((mdist - (edge - 14.0)) / 14.0, 0.0, 1.0)
-		h = lerpf(h, 16.0, f2 * f2)
-	return h
-
-func _flatten(h: float, x: float, z: float, cx: float, cz: float, r: float) -> float:
-	var d := Vector2(x - cx, z - cz).length()
-	if d >= r:
-		return h
-	var w := 1.0 - smoothstep(r * 0.45, r, d)
-	return lerpf(h, 0.0, w)
-
-func _flatten_road(h: float, x: float, z: float, a: Vector2, b: Vector2, width: float) -> float:
-	var ab := b - a
-	var l2 := ab.length_squared()
-	if l2 < 0.001:
-		return h
-	var t := clampf(Vector2(x - a.x, z - a.y).dot(ab) / l2, 0.0, 1.0)
-	var closest := a + ab * t
-	var d := Vector2(x - closest.x, z - closest.y).length()
-	if d >= width:
-		return h
-	var w := 1.0 - smoothstep(width * 0.5, width, d)
-	return lerpf(h, 0.05, w)
-
-var _noise_cache: FastNoiseLite = null
-func _noise() -> FastNoiseLite:
-	if _noise_cache == null:
-		_noise_cache = FastNoiseLite.new()
-		_noise_cache.seed = GameState.world_seed
-		_noise_cache.frequency = 0.011
-		_noise_cache.fractal_octaves = 4
-	return _noise_cache
-
-func _is_road(x: float, z: float) -> bool:
-	var L: Dictionary = Content.LAYOUT
-	var vx := float(L["village"][0])
-	var vz := float(L["village"][1])
-	var pairs := [
-		[Vector2(vx, vz), Vector2(float(L["house"][0]), float(L["house"][1]))],
-		[Vector2(vx, vz), Vector2(float(L["river_x"]), float(L["bridge_z"]))],
-		[Vector2(vx, vz), Vector2(float(L["mine"][0]), float(L["mine"][1]) + 14.0)],
-	]
-	for p in pairs:
-		var a: Vector2 = p[0]
-		var b: Vector2 = p[1]
-		var ab := b - a
-		var l2 := ab.length_squared()
-		var t := clampf(Vector2(x - a.x, z - a.y).dot(ab) / maxf(l2, 0.001), 0.0, 1.0)
-		if Vector2(x - a.x, z - a.y).distance_to(ab * t) < 2.6:
-			return true
-	return false
-
-func _build_terrain() -> void:
-	var L: Dictionary = Content.LAYOUT
-	var size := float(L["world_half"]) * 2.0
-	var N := 110
-	var cell := size / N
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = GameState.world_seed + 7
-
-	var grass := Color(0.34, 0.52, 0.26)
-	for iz in range(N):
-		for ix in range(N):
-			var x0 := -size * 0.5 + ix * cell
-			var z0 := -size * 0.5 + iz * cell
-			var x1 := x0 + cell
-			var z1 := z0 + cell
-			_tri(st, x0, z0, x1, z0, x1, z1, grass, rng)
-			_tri(st, x0, z0, x1, z1, x0, z1, grass, rng)
-	st.generate_normals()
-	var mesh := st.commit()
-	terrain_mat = StandardMaterial3D.new()
-	terrain_mat.vertex_color_use_as_albedo = true
-	terrain_mat.roughness = 1.0
-	mesh.surface_set_material(0, terrain_mat)
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	add_child(mi)
-
-	# collider permukaan (trimesh)
+func _static_box(parent: Node3D, pos: Vector3, size: Vector3, yaw: float = 0.0, layer: int = 1) -> StaticBody3D:
 	var body := StaticBody3D.new()
-	var col_shape := CollisionShape3D.new()
-	col_shape.shape = mesh.create_trimesh_shape()
-	body.add_child(col_shape)
-	add_child(body)
-
-func _tri(st: SurfaceTool, ax: float, az: float, bx: float, bz: float, cx: float, cz: float, base: Color, rng: RandomNumberGenerator) -> void:
-	var L: Dictionary = Content.LAYOUT
-	var rx := float(L["river_x"])
-	var rw := float(L["river_width"])
-	var pts := [Vector2(ax, az), Vector2(bx, bz), Vector2(cx, cz)]
-	for p in pts:
-		var h := _height(p.x, p.y)
-		var c := base
-		var n := rng.randf_range(-0.05, 0.05)
-		c = Color(c.r + n, c.g + n * 1.2, c.b + n * 0.5)
-		# pasir di tepi sungai
-		var rd := absf(p.x - rx)
-		if rd < rw * 1.3:
-			c = c.lerp(Color(0.72, 0.66, 0.5), clampf(1.0 - rd / (rw * 1.3), 0, 0.85))
-		if _is_road(p.x, p.y):
-			c = c.lerp(Color(0.55, 0.45, 0.32), 0.75)
-		# rumput lebih terang di dataran desa
-		st.set_color(c)
-		st.add_vertex(Vector3(p.x, h, p.y))
-
-func _build_water() -> void:
-	var L: Dictionary = Content.LAYOUT
-	var size := float(L["world_half"]) * 2.0
-	var w := float(L["river_width"]) + 4.0
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(w, size)
-	var mi := MeshInstance3D.new()
-	mi.mesh = pm
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.2, 0.45, 0.6, 0.82)
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.metallic = 0.35
-	m.roughness = 0.15
-	mi.material_override = m
-	mi.position = Vector3(float(L["river_x"]), -1.1, 0)
-	add_child(mi)
-
-	# jembatan
-	bridge_body = Node3D.new()
-	bridge_body.position = Vector3(float(L["river_x"]), 0.0, float(L["bridge_z"]))
-	add_child(bridge_body)
-	for i in range(6):
-		var plank := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(1.4, 0.12, float(L["river_width"]) + 3.0)
-		plank.mesh = bm
-		var m2 := StandardMaterial3D.new()
-		m2.albedo_color = Color(0.5, 0.36, 0.22)
-		plank.material_override = m2
-		plank.position = Vector3(-3.5 + i * 1.4, 0.15, 0)
-		bridge_body.add_child(plank)
-	for sgn in [-1.0, 1.0]:
-		var rail := MeshInstance3D.new()
-		var rm := BoxMesh.new()
-		rm.size = Vector3(float(L["river_width"]) + 3.0, 0.5, 0.12)
-		rail.mesh = rm
-		var rmat := StandardMaterial3D.new()
-		rmat.albedo_color = Color(0.42, 0.3, 0.18)
-		rail.material_override = rmat
-		rail.position = Vector3(0, 0.7, sgn * (float(L["river_width"]) * 0.5 + 1.4))
-		bridge_body.add_child(rail)
-
-	bridge_barrier = _make_barrier(Vector3(float(L["river_x"]), 1.5, float(L["bridge_z"])), Vector3(9, 3, 3.4))
-	mine_barrier = _make_barrier(Vector3(float(L["mine"][0]), 1.5, float(L["mine_gate_z"])), Vector3(44, 3, 3))
-	deep_barrier = _make_barrier(Vector3(float(L["mine"][0]), 1.5, -80.0), Vector3(36, 3, 3))
-
-func _make_barrier(pos: Vector3, size: Vector3) -> StaticBody3D:
-	var body := StaticBody3D.new()
+	body.collision_layer = layer
+	body.collision_mask = 0
 	body.position = pos
+	body.rotation.y = yaw
 	var cs := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = size
-	cs.shape = box
+	var b := BoxShape3D.new()
+	b.size = size
+	cs.shape = b
 	body.add_child(cs)
-	var vis := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	vis.mesh = bm
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.35, 0.25, 0.15)
-	vis.material_override = m
-	body.add_child(vis)
-	add_child(body)
+	parent.add_child(body)
 	return body
 
-func _update_barriers() -> void:
-	var L: Dictionary = Content.LAYOUT
-	var jembatan := bool(GameState.wflags.get("jembatan", false))
-	var tambang := bool(GameState.wflags.get("tambang", false))
-	var dalam := bool(GameState.wflags.get("tambang_dalam", false))
-	bridge_body.visible = jembatan
-	_set_barrier(bridge_barrier, jembatan)
-	_set_barrier(mine_barrier, tambang)
-	_set_barrier(deep_barrier, dalam)
+func _block(x: float, z: float, w: float, d: float) -> void:
+	_blocks.append(Rect2(x - w * 0.5, z - d * 0.5, w, d))
 
-func _set_barrier(b: StaticBody3D, open: bool) -> void:
-	if b == null:
-		return
-	b.visible = not open
-	for c in b.get_children():
-		if c is CollisionShape3D:
-			c.set_deferred("disabled", open)
-
-# ===========================================================================
-# Kebun (petak)
-# ===========================================================================
-func plot_index_at(pos: Vector2) -> int:
-	var L: Dictionary = Content.LAYOUT
-	var cols := int(L["plot_cols"])
-	var rows := int(L["plot_rows"])
-	var s := float(L["plot_size"])
-	var cx := float(L["farm_center"][0])
-	var cz := float(L["farm_center"][1])
-	var x0 := cx - cols * s * 0.5
-	var z0 := cz - rows * s * 0.5
-	var c := int(floor((pos.x - x0) / s))
-	var r := int(floor((pos.y - z0) / s))
-	if c < 0 or r < 0 or c >= cols or r >= rows:
-		return -1
-	return r * cols + c
-
-func plot_position(idx: int) -> Vector2:
-	var L: Dictionary = Content.LAYOUT
-	var cols := int(L["plot_cols"])
-	var rows := int(L["plot_rows"])
-	var s := float(L["plot_size"])
-	var cx := float(L["farm_center"][0])
-	var cz := float(L["farm_center"][1])
-	var x0 := cx - cols * s * 0.5
-	var z0 := cz - rows * s * 0.5
-	var c := idx % cols
-	var r := int(idx / cols)
-	return Vector2(x0 + (c + 0.5) * s, z0 + (r + 0.5) * s)
-
-func _build_farm() -> void:
-	var L: Dictionary = Content.LAYOUT
-	var cols := int(L["plot_cols"])
-	var rows := int(L["plot_rows"])
-	for r in range(rows):
-		for c in range(cols):
-			var idx := r * cols + c
-			var p: Vector2 = plot_position(idx)
-			var plot = PlotScript.new()
-			plot.idx = idx
-			plot.position = Vector3(p.x, 0.0, p.y)
-			add_child(plot)
-			plot_nodes.append(plot)
-
-	# pagar kebun sederhana
-	var fence_col := Color(0.5, 0.38, 0.24)
-	var cx := float(L["farm_center"][0])
-	var cz := float(L["farm_center"][1])
-	var hw := cols * float(L["plot_size"]) * 0.5 + 2.0
-	var hh := rows * float(L["plot_size"]) * 0.5 + 2.0
-	for i in range(int(hw * 2 / 3) + 1):
-		_fence_post(Vector3(cx - hw + i * 3.0, 0, cz - hh))
-		_fence_post(Vector3(cx - hw + i * 3.0, 0, cz + hh))
-	for i in range(int(hh * 2 / 3) + 1):
-		_fence_post(Vector3(cx - hw, 0, cz - hh + i * 3.0))
-		_fence_post(Vector3(cx + hw, 0, cz - hh + i * 3.0))
-
-func _fence_post(pos: Vector3) -> void:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.18, 1.0, 0.18)
-	mi.mesh = bm
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.5, 0.38, 0.24)
-	mi.material_override = m
-	mi.position = pos + Vector3(0, 0.5, 0)
+func _place(mesh: Mesh, x: float, z: float, yaw: float = 0.0, w: float = 0.0, d: float = 0.0, h: float = 3.0, layer: int = 1) -> MeshInstance3D:
+	var mi := Models.node(mesh, at(x, z), yaw)
 	add_child(mi)
-
-# ===========================================================================
-# Desa: bangunan & penanda
-# ===========================================================================
-func _build_village() -> void:
-	var L: Dictionary = Content.LAYOUT
-	# rumah pemain
-	_house_visual = Node3D.new()
-	add_child(_house_visual)
-	_rebuild_house()
-	# toko
-	_building(Vector2(-32, -6), 8, 7, 3.4, Color(0.72, 0.5, 0.35), Color(0.5, 0.28, 0.2), "Toko Rina", Vector2(-32, -0.5))
-	# balai desa
-	_building(Vector2(12, -16), 10, 8, 4.0, Color(0.65, 0.6, 0.5), Color(0.35, 0.35, 0.4), "Balai Desa", Vector2(12, -10.5))
-	# rumah warga
-	_building(Vector2(-44, 24), 6, 5.5, 3.0, Color(0.7, 0.62, 0.5), Color(0.4, 0.3, 0.25), "", Vector2(-41, 24))
-	_building(Vector2(28, -22), 7, 6, 3.2, Color(0.6, 0.45, 0.3), Color(0.45, 0.3, 0.2), "", Vector2(28, -18))
-	_building(Vector2(24, 26), 6, 5.5, 3.0, Color(0.75, 0.68, 0.6), Color(0.5, 0.35, 0.3), "", Vector2(24, 29))
-	_building(Vector2(44, 34), 6, 5, 2.8, Color(0.8, 0.7, 0.5), Color(0.55, 0.4, 0.25), "Kandang Yanto", Vector2(44, 37))
-	# gubuk arif (pintu tambang)
-	_building(Vector2(-8, -62), 5, 4.5, 2.6, Color(0.5, 0.5, 0.55), Color(0.3, 0.3, 0.35), "", Vector2(-8, -59))
-	# kandang ayam
-	_building(Vector2(48, 38), 5, 4, 2.4, Color(0.85, 0.78, 0.6), Color(0.6, 0.35, 0.25), "Kandang", Vector2(48, 41))
-	# sumur alun-alun
-	_well(Vector2(-10, 10))
-	# lampu jalan
-	_lamp(Vector2(-20, 4))
-	_lamp(Vector2(2, 16))
-	_lamp(Vector2(46, 52))
-	# kotak panen
-	_shipping_bin(Vector2(float(L["bin"][0]), float(L["bin"][1])))
-	# penanda festival
-	festival_marker = Node3D.new()
-	festival_marker.position = Vector3(float(L["square"][0]) + 6.0, 0, float(L["square"][1]) + 4.0)
-	var pillar := MeshInstance3D.new()
-	var pm := CylinderMesh.new()
-	pm.top_radius = 0.4
-	pm.bottom_radius = 0.6
-	pm.height = 5.0
-	pillar.mesh = pm
-	var pmat := StandardMaterial3D.new()
-	pmat.albedo_color = Color(1.0, 0.85, 0.3)
-	pmat.emission_enabled = true
-	pmat.emission = Color(1.0, 0.8, 0.3)
-	pmat.emission_energy_multiplier = 1.2
-	pillar.material_override = pmat
-	pillar.position.y = 2.5
-	festival_marker.add_child(pillar)
-	var fl := Label3D.new()
-	fl.text = "FESTIVAL"
-	fl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	fl.font_size = 64
-	fl.pixel_size = 0.008
-	fl.modulate = Color(1, 0.9, 0.4)
-	fl.position.y = 5.6
-	festival_marker.add_child(fl)
-	festival_marker.visible = false
-	add_child(festival_marker)
-
-func _rebuild_house() -> void:
-	if _house_visual == null:
-		return
-	for c in _house_visual.get_children():
-		c.queue_free()
-	var L: Dictionary = Content.LAYOUT
-	var lvl := GameState.house_level
-	var h := 3.4 + lvl * 1.1
-	_building_node(_house_visual, Vector2(float(L["house"][0]), float(L["house"][1])), 9, 7, h,
-		Color(0.78, 0.6, 0.45), Color(0.45, 0.26, 0.2), "Rumah", Vector2(float(L["house"][0]), float(L["house"][1]) + 4.0))
-	if lvl >= 2:
-		var ext := _box(Vector3(float(L["house"][0]) - 6.5, 1.6, float(L["house"][1])), Vector3(4, 3.2, 5), Color(0.7, 0.55, 0.42))
-		_house_visual.add_child(ext)
-	if lvl >= 3:
-		var tower := _box(Vector3(float(L["house"][0]) + 5.5, 3.0, float(L["house"][1]) - 2.0), Vector3(2.6, 6.0, 2.6), Color(0.72, 0.56, 0.44))
-		_house_visual.add_child(tower)
-
-func _building(pos: Vector2, w: float, d: float, h: float, wall: Color, roof: Color, label_text: String, door_pos: Vector2) -> void:
-	var root := Node3D.new()
-	add_child(root)
-	_building_node(root, pos, w, d, h, wall, roof, label_text, door_pos)
-
-func _building_node(root: Node3D, pos: Vector2, w: float, d: float, h: float, wall: Color, roof: Color, label_text: String, door_pos: Vector2) -> void:
-	var gy := _height(pos.x, pos.y)
-	var body := _box(Vector3(pos.x, gy + h * 0.5, pos.y), Vector3(w, h, d), wall)
-	root.add_child(body)
-	# atap segitiga dari dua panel miring
-	var slope := w * 0.62
-	for sgn in [-1.0, 1.0]:
-		var panel := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(slope, 0.16, d + 0.7)
-		panel.mesh = bm
-		var m := StandardMaterial3D.new()
-		m.albedo_color = roof
-		panel.material_override = m
-		panel.position = Vector3(pos.x + sgn * w * 0.26, gy + h + w * 0.17, pos.y)
-		panel.rotation.z = sgn * -0.55
-		root.add_child(panel)
-	# pintu
-	var door := _box(Vector3(door_pos.x, gy + 1.05, door_pos.y), Vector3(1.1, 2.1, 0.18), Color(0.32, 0.2, 0.12))
-	root.add_child(door)
-	# jendela
-	for wx in [-0.28, 0.28]:
-		var win := _box(Vector3(pos.x + w * wx, gy + h * 0.6, pos.y + d * 0.5 + 0.02), Vector3(1.0, 0.9, 0.1), Color(0.75, 0.9, 1.0))
-		var wm := StandardMaterial3D.new()
-		wm.albedo_color = Color(0.7, 0.88, 1.0)
-		wm.emission_enabled = true
-		wm.emission = Color(1.0, 0.85, 0.5)
-		wm.emission_energy_multiplier = 0.15
-		win.material_override = wm
-		win.set_meta("window", true)
-		root.add_child(win)
-	if label_text != "":
-		var lb := Label3D.new()
-		lb.text = label_text
-		lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		lb.font_size = 48
-		lb.pixel_size = 0.007
-		lb.position = Vector3(pos.x, gy + h + 2.2, pos.y)
-		lb.modulate = Color(1, 1, 0.9)
-		root.add_child(lb)
-
-func _set_windows_emission(root: Node3D, energy: float) -> void:
-	for c in root.get_children():
-		if c is MeshInstance3D and c.has_meta("window"):
-			var m := c.get_surface_override_material(0) as StandardMaterial3D
-			if m and m.emission_enabled:
-				m.emission_energy_multiplier = energy
-
-func _box(pos: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	mi.mesh = bm
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = 0.9
-	mi.material_override = m
-	mi.position = pos
+	if w > 0.0:
+		_static_box(self, at(x, z, h * 0.5), Vector3(w, h, d), yaw, layer)
+		var turn := absf(sin(yaw)) > 0.7
+		_block(x, z, (d if turn else w) + 0.8, (w if turn else d) + 0.8)
 	return mi
 
-func _well(pos: Vector2) -> void:
-	var gy := _height(pos.x, pos.y)
-	var base := MeshInstance3D.new()
-	var bm := CylinderMesh.new()
-	bm.top_radius = 1.1
-	bm.bottom_radius = 1.2
-	bm.height = 1.2
-	base.mesh = bm
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.55, 0.55, 0.58)
-	base.material_override = m
-	base.position = Vector3(pos.x, gy + 0.6, pos.y)
-	add_child(base)
-	var roof := _box(Vector3(pos.x, gy + 2.6, pos.y), Vector3(2.4, 0.2, 2.4), Color(0.45, 0.3, 0.2))
-	add_child(roof)
-	for sx in [-1.0, 1.0]:
-		var post := _box(Vector3(pos.x + sx, gy + 1.8, pos.y), Vector3(0.15, 1.6, 0.15), Color(0.4, 0.28, 0.18))
-		add_child(post)
-
-func _lamp(pos: Vector2) -> void:
-	var gy := _height(pos.x, pos.y)
-	var pole := _box(Vector3(pos.x, gy + 1.8, pos.y), Vector3(0.14, 3.6, 0.14), Color(0.25, 0.25, 0.28))
-	add_child(pole)
-	var head := _box(Vector3(pos.x, gy + 3.7, pos.y), Vector3(0.5, 0.4, 0.5), Color(1.0, 0.9, 0.6))
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(1, 0.92, 0.6)
-	m.emission_enabled = true
-	m.emission = Color(1.0, 0.85, 0.45)
-	m.emission_energy_multiplier = 1.4
-	head.material_override = m
-	add_child(head)
-
-func _shipping_bin(pos: Vector2) -> void:
-	var gy := _height(pos.x, pos.y)
-	var b := _box(Vector3(pos.x, gy + 0.55, pos.y), Vector3(2.0, 1.1, 1.4), Color(0.55, 0.4, 0.22))
-	add_child(b)
-	var lid := _box(Vector3(pos.x, gy + 1.2, pos.y - 0.1), Vector3(2.1, 0.16, 1.5), Color(0.45, 0.32, 0.18))
-	lid.rotation.x = -0.35
-	add_child(lid)
+func _sign(text: String, pos: Vector3, size: int = 44) -> Label3D:
 	var lb := Label3D.new()
-	lb.text = "Kotak Panen"
+	lb.text = text
+	lb.font = UIKit.font(600)
 	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lb.font_size = 40
-	lb.pixel_size = 0.006
-	lb.position = Vector3(pos.x, gy + 2.2, pos.y)
+	lb.font_size = size
+	lb.outline_size = 14
+	lb.outline_modulate = Color(0.25, 0.15, 0.08, 0.9)
+	lb.modulate = Color(1, 0.96, 0.85)
+	lb.pixel_size = 0.007
+	lb.position = pos
+	lb.visibility_range_end = 45.0
 	add_child(lb)
+	return lb
 
-# ===========================================================================
-# Hutan & pohon (MultiMesh)
-# ===========================================================================
-func _build_forest() -> void:
+func _smoke(pos: Vector3) -> void:
+	var p := CPUParticles3D.new()
+	p.amount = 9
+	p.lifetime = 4.0
+	p.mesh = puff_mesh()
+	p.direction = Vector3(0.25, 1, 0)
+	p.spread = 9.0
+	p.initial_velocity_min = 0.5
+	p.initial_velocity_max = 0.8
+	p.gravity = Vector3(0.08, 0.05, 0)
+	p.scale_amount_min = 1.8
+	p.scale_amount_max = 3.4
+	var cv := Curve.new()
+	cv.add_point(Vector2(0, 0.35))
+	cv.add_point(Vector2(0.5, 1))
+	cv.add_point(Vector2(1, 0))
+	p.scale_amount_curve = cv
+	p.color = Color(0.92, 0.92, 0.94)
+	p.position = pos
+	p.visibility_range_end = 60.0
+	add_child(p)
+
+func _lamp(x: float, z: float, yaw: float = 0.0) -> void:
+	_place(Models.prop("lamp"), x, z, yaw, 0.3, 0.3, 3.0, 2)
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.76, 0.42)
+	l.light_energy = 1.7
+	l.omni_range = 9.0
+	l.omni_attenuation = 1.3
+	l.position = at(x, z, 2.7) + Vector3(cos(yaw) * 0.55, 0, -sin(yaw) * 0.55)
+	l.distance_fade_enabled = true
+	l.distance_fade_begin = 28.0
+	l.distance_fade_length = 8.0
+	add_child(l)
+	lamps.append(l)
+
+func _build_landmarks() -> void:
 	var L: Dictionary = Content.LAYOUT
-	var rng := RandomNumberGenerator.new()
-	rng.seed = GameState.world_seed + 31
-	var half := float(L["world_half"])
-	var village := Vector2(float(L["village"][0]), float(L["village"][1]))
-	var farm := Vector2(float(L["farm_center"][0]), float(L["farm_center"][1]))
-	var house := Vector2(float(L["house"][0]), float(L["house"][1]))
-	var mine := Vector2(float(L["mine"][0]), float(L["mine"][1]))
-
-	var tries := 0
-	while tree_pos.size() < 150 and tries < 3000:
-		tries += 1
-		var x: float
-		var z: float
-		if rng.randf() < 0.55:
-			# hutan barat (butuh jembatan)
-			x = rng.randf_range(-half + 6.0, float(L["river_x"]) - 8.0)
-			z = rng.randf_range(-half + 8.0, half - 8.0)
+	# jembatan
+	var bx := float(L["river_x"])
+	var bz := float(L["bridge_z"])
+	bridge_ok = Models.node(Models.prop("plank_bridge"), Vector3(bx, 0, bz))
+	bridge_broken = Models.node(Models.prop("broken_bridge"), Vector3(bx, 0, bz))
+	add_child(bridge_ok)
+	add_child(bridge_broken)
+	_static_box(bridge_ok, Vector3(0, -0.12, 0), Vector3(16.0, 0.5, 3.4))
+	for s in [-1.0, 1.0]:
+		_static_box(bridge_ok, Vector3(0, 0.8, s * 1.72), Vector3(15.0, 1.6, 0.2), 0.0, 2)
+	terrain.platforms.append({"id": "jembatan", "rect": Rect2(bx - 8.0, bz - 1.7, 16.0, 3.4), "y": 0.13, "open": false})
+	# dermaga
+	var dx := float(L["dock"][0])
+	var dz := float(L["dock"][1]) - 2.6
+	var dock := Models.node(Models.prop("dock"), Vector3(dx, 0.02, dz))
+	add_child(dock)
+	_static_box(dock, Vector3(0, -0.2, 9.2), Vector3(3.0, 0.5, 18.6))
+	terrain.platforms.append({"id": "dermaga", "rect": Rect2(dx - 1.5, dz, 3.0, 18.4), "y": 0.07, "open": true})
+	for q in [[dx + 3.2, dz + 8.0, 0.3], [dx - 9.0, dz + 9.5, -0.6]]:
+		var boat := Models.node(Models.prop("boat"), Vector3(q[0], Terrain.WATER_Y - 0.1, q[1]), q[2])
+		add_child(boat)
+		var tw := boat.create_tween().set_loops()
+		tw.tween_property(boat, "rotation:z", 0.05, 1.7).set_trans(Tween.TRANS_SINE)
+		tw.tween_property(boat, "rotation:z", -0.05, 1.7).set_trans(Tween.TRANS_SINE)
+	# mercusuar
+	_place(Models.prop("lighthouse"), L["lighthouse"][0], L["lighthouse"][1], PI, 5.0, 5.0, 12.0)
+	beacon = Node3D.new()
+	beacon.position = at(L["lighthouse"][0], L["lighthouse"][1], 12.0)
+	var k := MeshKit.new(1)
+	for s in [-1.0, 1.0]:
+		k.tube([[Vector3(0, 0, 0), 0.35, 0.35, Color(1, 0.93, 0.7, 0.22)], [Vector3(s * 24.0, -0.4, 0), 2.0, 2.0, Color(1, 0.93, 0.7, 0.1)], [Vector3(s * 52.0, -0.8, 0), 4.4, 4.4, Color(1, 0.93, 0.7, 0.0)]], 12, false, false)
+	var bm := StandardMaterial3D.new()
+	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bm.vertex_color_use_as_albedo = true
+	bm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	bm.disable_fog = true
+	var beam := Models.node(k.commit(bm))
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beacon.add_child(beam)
+	add_child(beacon)
+	# kincir
+	var wx := float(L["windmill"][0])
+	var wz := float(L["windmill"][1])
+	_place(Models.prop("windmill"), wx, wz, 0.0, 3.8, 3.8, 7.0)
+	windmill_blades = Models.node(Models.prop("blades"), at(wx, wz, 5.9) + Vector3(0, 0, 2.0))
+	add_child(windmill_blades)
+	# tambang
+	for q in [["mine_gate_z", 0], ["deep_gate_z", 1]]:
+		var z := float(L[q[0]])
+		var g := Models.node(Models.prop("gate"), at(0, z))
+		add_child(g)
+		for x in [-4.0, 4.0]:
+			_static_box(self, at(x, z, 1.7), Vector3(0.6, 3.6, 0.6))
+		var bars := Models.node(Models.prop("gate_bars"), at(0, z))
+		add_child(bars)
+		_static_box(bars, Vector3(0, 2.5, 0), Vector3(9.5, 5.0, 0.7))
+		if q[1] == 0:
+			mine_bars = bars
 		else:
-			x = rng.randf_range(-half + 8.0, half - 8.0)
-			z = rng.randf_range(-half + 8.0, half - 8.0)
-		var p := Vector2(x, z)
-		if p.distance_to(village) < 30.0:
-			continue
-		if p.distance_to(farm) < 22.0:
-			continue
-		if p.distance_to(house) < 16.0:
-			continue
-		if p.distance_to(mine) < 26.0:
-			continue
-		if _is_road(x, z):
-			continue
-		if absf(x - float(L["river_x"])) < float(L["river_width"]) * 1.8:
-			continue
-		# dekat lokasi festival
-		if p.distance_to(Vector2(float(L["square"][0]), float(L["square"][1]))) < 20.0:
-			continue
-		tree_pos.append(Vector3(x, _height(x, z), z))
-		tree_scale.append(rng.randf_range(0.8, 1.5))
-		tree_colvar.append(rng.randf())
+			deep_bars = bars
+	for i in 10:
+		var a := i * 0.66 + 0.3
+		var c := Models.node(Models.rock("deep", i % 3), at(cos(a) * 10.0, float(L["deep"][1]) + sin(a) * 10.0, -0.15), a, 1.7)
+		if absf(cos(a) * 10.0) > 4.5 or sin(a) < 0.0:
+			add_child(c)
+	for q in [[-5.0, -60.0], [6.5, -66.0], [-12.0, -84.0]]:
+		_place(Models.prop("barrel"), q[0], q[1], 0.0, 0.7, 0.7, 1.0, 2)
+	var dl := OmniLight3D.new()
+	dl.light_color = Color(0.45, 0.85, 1.0)
+	dl.light_energy = 1.3
+	dl.omni_range = 16.0
+	dl.position = at(0, float(L["deep"][1]), 3.5)
+	add_child(dl)
+	# kuil
+	var kx := float(L["kuil"][0])
+	var kz := float(L["kuil"][1])
+	_place(Models.prop("shrine"), kx, kz)
+	var body := StaticBody3D.new()
+	body.position = at(kx, kz)
+	for i in 3:
+		var cs := CollisionShape3D.new()
+		var cy := CylinderShape3D.new()
+		cy.radius = 5.1 - i * 0.8
+		cy.height = 0.3 * (i + 1)
+		cs.shape = cy
+		cs.position.y = 0.15 * (i + 1)
+		body.add_child(cs)
+	add_child(body)
+	_static_box(self, at(kx, kz, 1.3), Vector3(1.8, 1.6, 1.8))
+	_block(kx, kz, 9.0, 9.0)
+	kuil_light = OmniLight3D.new()
+	kuil_light.light_color = Color(0.4, 1.0, 0.9)
+	kuil_light.light_energy = 2.2
+	kuil_light.omni_range = 13.0
+	kuil_light.position = at(kx, kz, 3.2)
+	kuil_light.visible = false
+	add_child(kuil_light)
 
-	# MultiMesh batang
-	tree_mm = MultiMeshInstance3D.new()
+func _build_village() -> void:
+	var L: Dictionary = Content.LAYOUT
+	# toko
+	_place(Models.house("toko", 8.5, 6.5, 3.5, Color(0.96, 0.86, 0.72), Color(0.78, 0.36, 0.28), {"awning": true, "door": 0.0, "shutter": Color(0.78, 0.4, 0.42)}), -32, -6, 0, 8.5, 6.5, 4.0)
+	_sign("Toko Rina", at(-32, -6, 7.2))
+	for q in [[-35.2, -1.4], [-28.4, -1.5]]:
+		_place(Models.prop("crate"), q[0], q[1], 0.2, 0.9, 0.7, 0.8, 2)
+	_place(Models.prop("stall"), -25.0, -3.0, -0.2, 2.8, 1.6, 2.0, 2)
+	# balai desa (joglo)
+	_place(Models.joglo(), 14, -20)
+	_static_box(self, at(14, -20, 0.05), Vector3(13.0, 0.95, 10.5))
+	_static_box(self, at(14, -23.6, 1.9), Vector3(9.5, 3.4, 1.5))
+	for x in [-5.6, -2.8, 2.8, 5.6]:
+		for z in [-4.3, 4.3]:
+			_static_box(self, at(14 + x, -20 + z, 2.0), Vector3(0.5, 3.6, 0.5), 0.0, 2)
+	_static_box(self, at(14, -14.3, 0.0), Vector3(4.4, 0.45, 1.0))
+	_block(14, -20, 13.5, 11.0)
+	_sign("Balai Desa", at(14, -20, 9.3))
+	# rumah warga: [id, x, z, l, d, t, dinding, atap, opsi]
+	var hs := [
+		["klinik", -44.0, 24.0, 7.0, 5.6, 3.3, Color(0.95, 0.96, 0.95), Color(0.35, 0.58, 0.6), {"porch": true, "shutter": Color(0.4, 0.68, 0.7)}],
+		["bengkel", 30.0, -24.0, 7.5, 6.0, 3.3, Color(0.78, 0.6, 0.42), Color(0.5, 0.36, 0.26), {"door": 1.8, "wing": 3.4}],
+		["siti", 24.0, 19.5, 6.4, 5.4, 3.1, Color(0.96, 0.84, 0.8), Color(0.66, 0.42, 0.5), {"porch": true, "shutter": Color(0.62, 0.48, 0.7)}],
+		["yanto", 60.0, 12.0, 6.6, 5.4, 3.1, Color(0.98, 0.9, 0.66), Color(0.72, 0.46, 0.24), {"door": -1.4}],
+		["arif", -17.0, -43.0, 5.6, 4.8, 2.9, Color(0.7, 0.7, 0.72), Color(0.36, 0.38, 0.46), {"shutter": Color(0.4, 0.42, 0.52)}],
+		["laras", -27.0, 42.0, 6.2, 5.2, 3.2, Color(0.94, 0.9, 0.98), Color(0.52, 0.42, 0.68), {"door": 1.2, "shutter": Color(0.6, 0.5, 0.78)}],
+		["jaya", 2.0, 91.0, 6.0, 5.0, 2.9, Color(0.74, 0.86, 0.92), Color(0.32, 0.46, 0.6), {"porch": true, "chimney": false, "shutter": Color(0.95, 0.95, 0.92)}],
+		["wiryo", -92.0, 16.0, 5.4, 4.8, 2.8, Color(0.66, 0.56, 0.42), Color(0.5, 0.56, 0.3), {}],
+	]
+	for h in hs:
+		_place(Models.house(h[0], h[3], h[4], h[5], h[6], h[7], h[8]), h[1], h[2], 0.0, h[3], h[4], h[5] + 1.0)
+		if h[0] in ["klinik", "bengkel", "siti"]:
+			_smoke(at(h[1] - h[3] * 0.28, h[2] - h[4] * 0.18, h[5] + h[4] * 0.52 + 0.9))
+	_static_box(self, at(24.6, -24.4, 1.4), Vector3(3.4, 3.0, 4.4))
+	# alun-alun
+	_place(Models.prop("well"), -10, 10, 0, 2.2, 2.2, 1.4, 2)
+	_place(Models.prop("board"), L["board"][0], L["board"][1], 0.0, 2.3, 0.4, 2.0, 2)
+	for q in [[-16.5, 11.0, PI / 2], [-10.0, 17.5, PI], [-4.0, 13.0, -PI / 2]]:
+		_place(Models.prop("bench"), q[0], q[1], q[2], 1.7, 0.6, 0.9, 2)
+	for q in [[-14.5, 4.8], [-5.0, 15.8], [-15.0, 15.8], [-35.8, 0.4], [18.6, -13.4], [9.4, -13.4], [57.5, 66.8], [66.5, 66.8]]:
+		_place(Models.prop("pot"), q[0], q[1])
+	for q in [[-17.5, 5.0, 0.0], [-3.0, 17.0, PI], [-26.5, 3.5, 0.0], [8.0, -9.0, 0.0], [54.0, 66.0, 0.0], [44.0, 44.5, 0.0], [12.0, 99.5, 0.0], [-52.0, 13.5, 0.0]]:
+		_lamp(q[0], q[1], q[2])
+	for q in [[78.0, 50.5], [89.5, 51.5], [79.2, 52.3], [55.2, 33.0]]:
+		_place(Models.prop("hay"), q[0], q[1], q[0], 1.0, 1.0, 1.0, 2)
+	# kandang
+	_place(Models.barn("ayam", 5.0, 3.8, Color(0.82, 0.42, 0.32)), L["coop"][0], L["coop"][1], 0, 5.0, 3.8, 3.0)
+	_sign("Kandang Ayam", at(L["coop"][0], L["coop"][1], 4.9), 36)
+	_place(Models.barn("sapi", 8.5, 6.0, Color(0.72, 0.34, 0.28)), L["barn"][0], L["barn"][1], 0, 8.5, 6.0, 3.6)
+	_sign("Kandang Sapi", at(L["barn"][0], L["barn"][1], 6.2), 36)
+	_place(Models.prop("bin"), L["bin"][0], L["bin"][1], 0, 2.1, 1.5, 1.2, 2)
+	_sign("Kotak Panen", at(L["bin"][0], L["bin"][1], 2.3), 34)
+	# festival
+	festival_marker = Node3D.new()
+	festival_marker.position = at(-10, 10)
+	for i in 4:
+		festival_marker.add_child(Models.node(Models.prop("lantern_row"), Vector3(sin(i * PI / 2) * 6.5, 0, cos(i * PI / 2) * 6.5), i * PI / 2))
+	add_child(festival_marker)
+	_house_node = Node3D.new()
+	add_child(_house_node)
+
+func _rebuild_house() -> void:
+	var lvl := GameState.house_level
+	if lvl == _house_lvl:
+		return
+	var grew := _house_lvl >= 0
+	_house_lvl = lvl
+	for c in _house_node.get_children():
+		c.queue_free()
+	var p := at(62, 62)
+	var opt := {"porch": true, "door_col": Color(0.42, 0.56, 0.42)}
+	var w: float = [7.0, 8.5, 9.0, 9.5][lvl]
+	var d: float = [5.8, 6.4, 6.8, 7.0][lvl]
+	var h: float = [3.1, 3.5, 3.7, 3.9][lvl]
+	if lvl >= 2:
+		opt["wing"] = 4.4
+	if lvl >= 3:
+		opt["tower"] = true
+	var mi := Models.node(Models.house("pemain%d" % lvl, w, d, h, [Color(0.86, 0.76, 0.62), Color(0.97, 0.9, 0.76), Color(0.98, 0.93, 0.82), Color(1.0, 0.96, 0.88)][lvl], [Color(0.55, 0.42, 0.32), Color(0.8, 0.42, 0.3), Color(0.82, 0.4, 0.3), Color(0.32, 0.5, 0.62)][lvl], opt), p)
+	_house_node.add_child(mi)
+	_static_box(_house_node, p + Vector3(0, h * 0.5, 0), Vector3(w, h + 1.0, d))
+	if lvl >= 2:
+		_static_box(_house_node, p + Vector3(-w * 0.5 - 2.1, h * 0.4, -0.4), Vector3(4.4, h, d * 0.72))
+	if lvl >= 3:
+		_static_box(_house_node, p + Vector3(w * 0.5 + 0.9, h * 0.8, -0.5), Vector3(3.0, h * 1.6, 3.0))
+	if grew:
+		mi.scale = Vector3(1, 0.05, 1)
+		mi.create_tween().tween_property(mi, "scale", Vector3.ONE, 0.9).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _build_farm() -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = 0.16
-	trunk.bottom_radius = 0.26
-	trunk.height = 2.4
-	mm.mesh = trunk
-	mm.instance_count = tree_pos.size()
-	tree_mm.multimesh = mm
-	add_child(tree_mm)
-
-	# MultiMesh dedaunan
-	canopy_mm = MultiMeshInstance3D.new()
-	var mm2 := MultiMesh.new()
-	mm2.transform_format = MultiMesh.TRANSFORM_3D
-	mm2.use_colors = true
-	var leaf := SphereMesh.new()
-	leaf.radius = 1.25
-	leaf.height = 2.3
-	mm2.mesh = leaf
-	mm2.instance_count = tree_pos.size()
-	canopy_mm.multimesh = mm2
-	add_child(canopy_mm)
-
-	for i in tree_pos.size():
-		_set_tree_visual(i, true)
-	_apply_tree_colors()
-
-	# orchard (pohon buah)
-	var fruit_colors := [Color(0.9, 0.3, 0.25), Color(0.95, 0.6, 0.2), Color(0.5, 0.75, 0.3)]
+	mm.use_colors = true
+	mm.mesh = Models.soil()
+	mm.instance_count = Content.plot_total()
+	soil_mm = MultiMeshInstance3D.new()
+	soil_mm.multimesh = mm
+	soil_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	soil_mm.custom_aabb = AABB(Vector3(10, -4, 30), Vector3(100, 10, 60))
+	add_child(soil_mm)
+	for i in Content.plot_total():
+		var p := plot_position(i)
+		var plot := FarmPlot.new()
+		plot.idx = i
+		plot.position = at(p.x, p.y)
+		add_child(plot)
+		plot_nodes.append(plot)
+	for f in 2:
+		_fence_field(Content.FIELDS[f])
+	_place(Models.prop("scarecrow"), 24.0, 45.4, 0.3, 0.4, 0.4, 1.8, 2)
+	greenhouse = Node3D.new()
+	var gp := at(Content.FIELDS[2][0], Content.FIELDS[2][1])
+	greenhouse.position = gp
+	greenhouse.add_child(Models.node(Models.prop("greenhouse")))
+	var glass := MeshKit.new(1)
+	var gc := Color(0.8, 0.95, 1.0)
+	for s in [-1.0, 1.0]:
+		glass.sheet(Vector3(s * 7.2, 0.5, 5.3), Vector3(s * 7.2, 0.5, -5.3), Vector3(s * 7.2, 3.2, -5.3), Vector3(s * 7.2, 3.2, 5.3), gc)
+		glass.sheet(Vector3(-7.2, 3.2, s * 5.3), Vector3(7.2, 3.2, s * 5.3), Vector3(7.2, 5.0, 0), Vector3(-7.2, 5.0, 0), gc)
+	var gm := StandardMaterial3D.new()
+	gm.albedo_color = Color(0.75, 0.93, 1.0, 0.2)
+	gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	gm.roughness = 0.1
+	greenhouse.add_child(Models.node(glass.commit(gm)))
+	for s in [-1.0, 1.0]:
+		_static_box(greenhouse, Vector3(s * 7.2, 1.0, 0), Vector3(0.3, 2.0, 10.6), 0.0, 2)
+		_static_box(greenhouse, Vector3(s * 4.3, 1.0, 5.3), Vector3(6.0, 2.0, 0.3), 0.0, 2)
+	_static_box(greenhouse, Vector3(0, 1.0, -5.3), Vector3(14.6, 2.0, 0.3), 0.0, 2)
+	add_child(greenhouse)
+	# pohon buah
 	for i in Content.LAYOUT["orchard"].size():
 		var op: Array = Content.LAYOUT["orchard"][i]
-		var node := Node3D.new()
-		node.position = Vector3(op[0], _height(op[0], op[1]), op[1])
-		var tr := _box(Vector3(0, 1.5, 0), Vector3(0.5, 3.0, 0.5), Color(0.4, 0.28, 0.16))
-		node.add_child(tr)
-		for k in range(3):
-			var blob := MeshInstance3D.new()
-			var sm := SphereMesh.new()
-			sm.radius = 1.3
-			sm.height = 2.4
-			blob.mesh = sm
-			var bm := StandardMaterial3D.new()
-			bm.albedo_color = Color(0.3, 0.55, 0.25)
-			blob.material_override = bm
-			blob.position = Vector3(cos(k * 2.1) * 0.9, 3.4 + k * 0.3, sin(k * 2.1) * 0.9)
-			node.add_child(blob)
-		var lb := Label3D.new()
-		lb.text = ["Pohon Apel", "Pohon Jeruk", "Pohon Apel"][i]
-		lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		lb.font_size = 36
-		lb.pixel_size = 0.005
-		lb.position.y = 5.2
-		lb.modulate = Color(0.9, 1, 0.85, 0.9)
-		node.add_child(lb)
+		var node := Models.node(Models.tree(6), at(op[0], op[1]), i * 1.3, 1.1)
+		var fr := Models.node(Models.fruit_set(Color(0.88, 0.2, 0.18) if i != 1 else Color(0.98, 0.6, 0.15)))
+		fr.name = "Buah"
+		node.add_child(fr)
 		add_child(node)
+		_static_box(self, at(op[0], op[1], 1.0), Vector3(0.5, 2.0, 0.5), 0.0, 2)
+		_block(op[0], op[1], 1.5, 1.5)
 		orchard.append(node)
 
-func _set_tree_visual(i: int, alive: bool) -> void:
-	var s: float = float(tree_scale[i]) if alive else 0.001
-	var p: Vector3 = tree_pos[i]
-	var t := Transform3D()
-	# batang
-	var bt := Transform3D()
-	bt = bt.scaled_local(Vector3(s, s, s))
-	bt = bt.translated(p + Vector3(0, 1.2 * s, 0))
-	tree_mm.multimesh.set_instance_transform(i, bt)
-	# dedaunan
-	var ct := Transform3D()
-	ct = ct.scaled_local(Vector3(s, s, s))
-	ct = ct.translated(p + Vector3(0, 3.1 * s, 0))
-	var st: Dictionary = GameState.trees.get(str(i), {"a": 1, "rd": 0, "hp": 3})
-	var hp := int(st.get("hp", 3))
-	ct = ct.scaled_local(Vector3(1.0, 0.6 + 0.15 * hp, 1.0))
-	canopy_mm.multimesh.set_instance_transform(i, ct)
+func _fence_field(f: Array) -> void:
+	var hw := 9.0
+	var hh := 7.5
+	var cx := float(f[0])
+	var cz := float(f[1])
+	_block(cx, cz, 15.5, 12.0)
+	for i in 6:
+		for s in [-1.0, 1.0]:
+			if i == 2 or i == 3:
+				continue    # jalan masuk di utara & selatan
+			add_child(Models.node(Models.prop("fence"), Vector3(cx - hw + i * 3.0, gy(cx, cz), cz + s * hh)))
+			_static_box(self, Vector3(cx - hw + i * 3.0 + 1.5, 0.6, cz + s * hh), Vector3(3.0, 1.2, 0.2), 0.0, 2)
+	for i in 5:
+		for s in [-1.0, 1.0]:
+			if i == 2:
+				continue
+			add_child(Models.node(Models.prop("fence"), Vector3(cx + s * hw, gy(cx, cz), cz + hh - i * 3.0), PI / 2))
+			_static_box(self, Vector3(cx + s * hw, 0.6, cz + hh - i * 3.0 - 1.5), Vector3(0.2, 1.2, 3.0), 0.0, 2)
 
-func _apply_tree_colors() -> void:
-	if canopy_mm == null or canopy_mm.multimesh == null:
-		return
-	var sk := GameState.season_key()
-	var base := Color(0.32, 0.58, 0.24)
-	match sk:
-		"summer":
-			base = Color(0.27, 0.52, 0.2)
-		"autumn":
-			base = Color(0.8, 0.45, 0.14)
-		"winter":
-			base = Color(0.82, 0.88, 0.9)
-	for i in tree_pos.size():
-		var v: float = float(tree_colvar[i])
-		var c := base.lerp(Color(0.9, 0.7, 0.3), v * 0.35) if sk == "autumn" else base.lerp(Color(0.45, 0.7, 0.3), v * 0.4)
-		if sk == "winter":
-			c = base.lerp(Color(0.6, 0.7, 0.65), v * 0.4)
-		canopy_mm.multimesh.set_instance_color(i, c)
+func plot_position(idx: int) -> Vector2:
+	var base := 0
+	var s := float(Content.LAYOUT["plot_size"])
+	for f in Content.FIELDS:
+		var n := int(f[2]) * int(f[3])
+		if idx < base + n:
+			var c := (idx - base) % int(f[2])
+			var r := int((idx - base) / int(f[2]))
+			return Vector2(float(f[0]) + (c + 0.5 - int(f[2]) * 0.5) * s, float(f[1]) + (r + 0.5 - int(f[3]) * 0.5) * s)
+		base += n
+	return Vector2.ZERO
+
+func plot_index_at(pos: Vector2) -> int:
+	var base := 0
+	var s := float(Content.LAYOUT["plot_size"])
+	for f in Content.FIELDS:
+		var cols := int(f[2])
+		var rows := int(f[3])
+		var c := int(floor((pos.x - float(f[0])) / s + cols * 0.5))
+		var r := int(floor((pos.y - float(f[1])) / s + rows * 0.5))
+		if c >= 0 and r >= 0 and c < cols and r < rows:
+			return base + r * cols + c
+		base += cols * rows
+	return -1
+
+func plot_open(idx: int) -> bool:
+	var f := Content.field_of(idx)
+	return f >= 0 and (str(Content.FIELDS[f][4]) == "" or GameState.wflags.has(str(Content.FIELDS[f][4])))
 
 # ===========================================================================
-# Batu / tambang
+# Hutan, batu, rumput
 # ===========================================================================
+func _free_spot(p: Vector2, pad: float) -> bool:
+	if terrain.road_dist(p) < pad:
+		return false
+	for b in _blocks:
+		if (b as Rect2).grow(pad + 0.8).has_point(p):
+			return false
+	if terrain.is_water(p.x, p.y) or terrain.ground_y(p.x, p.y) < -0.5:
+		return false
+	for f in Content.FIELDS:
+		if absf(p.x - float(f[0])) < 10.0 + pad and absf(p.y - float(f[1])) < 8.5 + pad:
+			return false
+	return true
+
+func _build_forest() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = GameState.world_seed + 31
+	var half := terrain.half
+	var tries := 0
+	while tree_pos.size() < 235 and tries < 6000:
+		tries += 1
+		var west := rng.randf() < 0.42
+		var p := Vector2(rng.randf_range(-half + 10.0, -72.0) if west else rng.randf_range(-48.0, half - 10.0), rng.randf_range(-half + 10.0, 104.0))
+		if not _free_spot(p, 2.0) or terrain.slope(p.x, p.y) > 0.75:
+			continue
+		if p.distance_to(Vector2(-10, 10)) < 24.0 or p.distance_to(Vector2(0, -76)) < 24.0 or p.distance_to(Vector2(0, -114)) < 15.0 or p.distance_to(Vector2(84, 58)) < 13.0:
+			continue
+		var beach := p.y > 90.0
+		var near := false
+		for q in tree_pos:
+			if Vector2(q.x, q.z).distance_to(p) < (3.4 if west else 4.6):
+				near = true
+				break
+		if near:
+			continue
+		var y := terrain.ground_y(p.x, p.y)
+		var v: int = 4 if beach else ([0, 1, 2, 2, 3][rng.randi() % 5] if west else ([0, 1, 3, 5, 0][rng.randi() % 5] if y < 4.0 else 2))
+		if p.y < -70.0 and not beach:
+			v = 2 if rng.randf() < 0.7 else 3
+		var pos := Vector3(p.x, y - 0.05, p.y)
+		var sc := rng.randf_range(0.85, 1.35)
+		var yaw := rng.randf() * TAU
+		var t := Models.node(Models.tree(v), pos, yaw, sc)
+		t.visibility_range_end = 120.0
+		add_child(t)
+		var st := Models.node(Models.stump(), pos, yaw, sc)
+		st.visible = false
+		st.visibility_range_end = 60.0
+		add_child(st)
+		_static_box(t, Vector3(0, 1.0, 0), Vector3(0.45, 2.0, 0.45), 0.0, 2)
+		_blocks.append(Rect2(p.x - 0.6, p.y - 0.6, 1.2, 1.2))
+		tree_pos.append(pos)
+		tree_nodes.append(t)
+		stump_nodes.append(st)
+	# semak hias
+	for i in 70:
+		var p := Vector2(rng.randf_range(-half + 20.0, half - 20.0), rng.randf_range(-60.0, 90.0))
+		if _free_spot(p, 0.6) and terrain.slope(p.x, p.y) < 0.6:
+			var b := Models.node(Models.bush(rng.randi() % 4), at(p.x, p.y, -0.05), rng.randf() * TAU, rng.randf_range(0.8, 1.4))
+			b.visibility_range_end = 60.0
+			add_child(b)
+
+func _set_tree(i: int, alive: bool, fell: bool = false) -> void:
+	var t: MeshInstance3D = tree_nodes[i]
+	var body := t.get_child(0) as StaticBody3D
+	(body.get_child(0) as CollisionShape3D).set_deferred("disabled", not alive)
+	stump_nodes[i].visible = not alive
+	if fell and not alive:
+		var lp := local_player()
+		var away := t.global_position - (lp.global_position if lp else Vector3.ZERO)
+		var axis := Vector3(away.z, 0, -away.x).normalized()
+		var from := t.quaternion
+		var to := Quaternion(axis, PI * 0.49) * from
+		var tw := create_tween()
+		tw.tween_method(func(v: float): t.quaternion = from.slerp(to, v), 0.0, 1.0, 0.95).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_callback(func():
+			burst(t.global_position + away.normalized() * 2.0, Color(0.5, 0.65, 0.3), 16)
+			if lp:
+				lp.shake(0.35))
+		tw.tween_interval(0.35)
+		tw.tween_property(t, "scale", t.scale * 0.01, 0.3)
+		tw.tween_callback(func():
+			t.visible = false
+			t.quaternion = from
+			t.scale = stump_nodes[i].scale)
+	else:
+		t.visible = alive
+
+func _wobble(n: Node3D, amt: float) -> void:
+	var r := n.rotation
+	var tw := n.create_tween()
+	for a in [amt, -amt * 0.7, amt * 0.35, 0.0]:
+		tw.tween_property(n, "rotation:z", r.z + a, 0.07)
+
 func _build_rocks() -> void:
 	var L: Dictionary = Content.LAYOUT
 	var rng := RandomNumberGenerator.new()
 	rng.seed = GameState.world_seed + 55
-	var half := float(L["world_half"])
-	var mine := Vector2(float(L["mine"][0]), float(L["mine"][1]))
-	var farm := Vector2(float(L["farm_center"][0]), float(L["farm_center"][1]))
-	var village := Vector2(float(L["village"][0]), float(L["village"][1]))
-
-	# batu permukaan
+	var spots: Array = []
 	var tries := 0
-	while rock_pos.size() < 40 and tries < 1500:
+	while spots.size() < 42 and tries < 2500:
 		tries += 1
-		var x := rng.randf_range(-half + 10.0, half - 10.0)
-		var z := rng.randf_range(-half + 10.0, half - 10.0)
-		var p := Vector2(x, z)
-		if p.distance_to(village) < 24.0 or p.distance_to(farm) < 20.0:
-			continue
-		if p.distance_to(mine) < 26.0:
-			continue
-		if _is_road(x, z):
-			continue
-		if absf(x - float(L["river_x"])) < float(L["river_width"]) * 2.0:
-			continue
-		rock_pos.append(Vector3(x, _height(x, z), z))
-		rock_zone.append("surface")
-	# batu tambang luar
-	for i in range(16):
-		var ang := rng.randf() * TAU
-		var r := rng.randf_range(6.0, 17.0)
-		var x2 := mine.x + cos(ang) * r
-		var z2 := clampf(mine.y + sin(ang) * r, -77.0, -60.0)
-		rock_pos.append(Vector3(x2, _height(x2, z2), z2))
-		rock_zone.append("shallow")
-	# batu tambang dalam
-	for i in range(14):
-		var ang2 := rng.randf() * TAU
-		var r2 := rng.randf_range(2.0, 9.0)
-		var x3 := mine.x + cos(ang2) * r2
-		var z3 := -84.0 - absf(sin(ang2)) * 6.0
-		rock_pos.append(Vector3(x3, _height(x3, z3), z3))
-		rock_zone.append("deep")
+		var p := Vector2(rng.randf_range(-125.0, 125.0), rng.randf_range(-120.0, 92.0))
+		if _free_spot(p, 1.4) and terrain.slope(p.x, p.y) < 0.6 and p.distance_to(Vector2(-10, 10)) > 20.0 and p.distance_to(Vector2(0, -76)) > 34.0 and p.distance_to(Vector2(0, -114)) > 26.0:
+			spots.append([p, "surface"])
+	for z in [["mine", 22, 5.0, 16.5, "shallow"], ["deep", 13, 2.5, 8.6, "deep"]]:
+		var c := Vector2(L[z[0]][0], L[z[0]][1])
+		var n := 0
+		tries = 0
+		while n < int(z[1]) and tries < 900:
+			tries += 1
+			var p := c + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(z[2], z[3])
+			var ok := absf(p.x) > 1.9
+			for s in spots:
+				if (s[0] as Vector2).distance_to(p) < 2.1:
+					ok = false
+			if ok:
+				spots.append([p, z[4]])
+				n += 1
+	for s in spots:
+		var p: Vector2 = s[0]
+		var pos := at(p.x, p.y, -0.06)
+		var r := Models.node(Models.rock(s[1], rng.randi() % 3), pos, rng.randf() * TAU, rng.randf_range(0.95, 1.35))
+		r.visibility_range_end = 70.0
+		add_child(r)
+		_static_box(r, Vector3(0, 0.4, 0), Vector3(1.1, 0.9, 1.0), 0.0, 2)
+		rock_pos.append(pos)
+		rock_zone.append(s[1])
+		rock_nodes.append(r)
+		_blocks.append(Rect2(p.x - 0.8, p.y - 0.8, 1.6, 1.6))
 
-	rock_mm = MultiMeshInstance3D.new()
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	var rock_mesh := SphereMesh.new()
-	rock_mesh.radius = 0.7
-	rock_mesh.height = 1.1
-	mm.mesh = rock_mesh
-	mm.instance_count = rock_pos.size()
-	rock_mm.multimesh = mm
-	add_child(rock_mm)
-	for i in rock_pos.size():
-		_set_rock_visual(i, true)
+func _set_rock(i: int, alive: bool) -> void:
+	var r: Node3D = rock_nodes[i]
+	r.visible = alive
+	((r.get_child(0) as Node).get_child(0) as CollisionShape3D).set_deferred("disabled", not alive)
 
-func _set_rock_visual(i: int, alive: bool) -> void:
-	var p: Vector3 = rock_pos[i]
-	var s := 1.0 if alive else 0.001
-	if rock_zone[i] == "deep":
-		s *= 1.25
-	var t := Transform3D()
-	t = t.scaled_local(Vector3(s, s * 0.8, s))
-	t = t.translated(p + Vector3(0, 0.4 * s, 0))
-	rock_mm.multimesh.set_instance_transform(i, t)
-	var zone: String = str(rock_zone[i])
-	var c := Color(0.55, 0.55, 0.58)
-	if zone == "shallow":
-		c = Color(0.5, 0.48, 0.5)
-	elif zone == "deep":
-		c = Color(0.42, 0.4, 0.5)
-	rock_mm.multimesh.set_instance_color(i, c)
+func _build_grass() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = GameState.world_seed + 77
+	var chunk := 28.0
+	var flowers := [Color(1, 0.95, 0.9), Color(0.98, 0.75, 0.3), Color(0.8, 0.6, 0.95), Color(0.98, 0.55, 0.6)]
+	for cz in range(-5, 4):
+		for cx in range(-5, 5):
+			var o := Vector2(cx, cz) * chunk
+			var pts: Array = []
+			var fl: Array = []
+			for i in 190:
+				var p := o + Vector2(rng.randf(), rng.randf()) * chunk
+				if p.y > 95.0 or not _free_spot(p, 0.15) or terrain.slope(p.x, p.y) > 0.7:
+					continue
+				if p.distance_to(Vector2(0, -76)) < 24.0 or p.distance_to(Vector2(0, -114)) < 15.0:
+					continue
+				if i % 9 == 0:
+					fl.append(p)
+				else:
+					pts.append(p)
+			for group in [[pts, Models.grass_tuft()], [fl, Models.wild_flower(flowers[rng.randi() % 4])]]:
+				var arr: Array = group[0]
+				if arr.size() < 4:
+					continue
+				var mm := MultiMesh.new()
+				mm.transform_format = MultiMesh.TRANSFORM_3D
+				mm.mesh = group[1]
+				mm.instance_count = arr.size()
+				var mi := MultiMeshInstance3D.new()
+				mi.position = at(o.x + chunk * 0.5, o.y + chunk * 0.5)
+				for j in arr.size():
+					var q: Vector2 = arr[j]
+					var b := Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3.ONE * rng.randf_range(0.8, 1.6))
+					mm.set_instance_transform(j, Transform3D(b, at(q.x, q.y, -0.02) - mi.position))
+				mi.multimesh = mm
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.visibility_range_end = 38.0
+				add_child(mi)
+				_grass.append(mi)
+
+func _build_fx() -> void:
+	rain = _weather_particles(true)
+	snow = _weather_particles(false)
+	# cincin sasaran
+	var k := MeshKit.new(1)
+	for i in 28:
+		var a := TAU * i / 28.0
+		var b := TAU * (i + 1) / 28.0
+		if i % 7 < 5:
+			k.quad(Vector3(cos(a), 0, sin(a)) * 0.82, Vector3(cos(b), 0, sin(b)) * 0.82, Vector3(cos(b), 0, sin(b)), Vector3(cos(a), 0, sin(a)), Color.WHITE)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(1.0, 0.9, 0.35, 0.9)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.no_depth_test = true
+	target_ring = Models.node(k.commit(m))
+	target_ring.visible = false
+	target_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(target_ring)
+	# panah misi
+	var ak := MeshKit.new(1)
+	ak.kind = MeshKit.GLOW
+	ak.tube([[Vector3(0, 0, 0), 0.01, 0.01, Color(1, 0.75, 0.15)], [Vector3(0, 0.55, 0), 0.38, 0.38, Color(1, 0.8, 0.2)], [Vector3(0, 0.56, 0), 0.16, 0.16, Color(1, 0.72, 0.15)], [Vector3(0, 1.1, 0), 0.16, 0.16, Color(1, 0.85, 0.3)]], 4)
+	quest_arrow = Models.node(ak.commit(Models.mat_char()))
+	quest_arrow.visible = false
+	quest_arrow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(quest_arrow)
+	var bk := MeshKit.new(1)
+	bk.ball(Vector3.ZERO, Vector3(0.1, 0.1, 0.1), Color(0.95, 0.95, 0.95), 6, 9)
+	bk.ball(Vector3(0, 0.03, 0), Vector3(0.103, 0.085, 0.103), Color(0.9, 0.2, 0.2), 6, 9)
+	bobber = Models.node(bk.commit(Models.mat_char()))
+	bobber.visible = false
+	add_child(bobber)
+	line_mesh = MeshInstance3D.new()
+	var cy := BoxMesh.new()
+	cy.size = Vector3(0.012, 0.012, 1.0)
+	line_mesh.mesh = cy
+	var lm := StandardMaterial3D.new()
+	lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lm.albedo_color = Color(0.95, 0.95, 0.95)
+	line_mesh.material_override = lm
+	line_mesh.visible = false
+	add_child(line_mesh)
+
+func _weather_particles(is_rain: bool) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.amount = 220 if is_rain else 170
+	p.lifetime = 0.9 if is_rain else 5.0
+	p.preprocess = p.lifetime
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(15, 1, 15)
+	p.direction = Vector3(0.1, -1, 0)
+	p.spread = 1.0 if is_rain else 25.0
+	p.initial_velocity_min = 13.0 if is_rain else 1.2
+	p.initial_velocity_max = 16.0 if is_rain else 2.1
+	p.gravity = Vector3.ZERO
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.8, 0.9, 1.0, 0.42) if is_rain else Color(1, 1, 1, 0.95)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.018, 0.55, 0.018) if is_rain else Vector3(0.07, 0.07, 0.07)
+	bm.material = m
+	p.mesh = bm
+	p.emitting = false
+	p.visible = false
+	p.top_level = true
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(p)
+	return p
+
+func burst(pos: Vector3, col: Color, n: int = 10, up: float = 2.6) -> void:
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.explosiveness = 0.95
+	p.amount = n
+	p.lifetime = 0.7
+	p.mesh = puff_mesh()
+	p.direction = Vector3.UP
+	p.spread = 60.0
+	p.initial_velocity_min = up * 0.5
+	p.initial_velocity_max = up
+	p.gravity = Vector3(0, -8, 0)
+	p.scale_amount_min = 0.4
+	p.scale_amount_max = 1.1
+	p.color = col
+	add_child(p)
+	p.global_position = pos
+	p.emitting = true
+	get_tree().create_timer(1.4).timeout.connect(p.queue_free)
+
+## Barang melompat dari tanah lalu tersedot ke pemain
+func pop_item(id: String, pos: Vector3, n: int = 1) -> void:
+	for i in mini(n, 4):
+		var mi := Models.node(Models.item(id), pos, randf() * TAU, 0.05)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		var hi := pos + Vector3(randf_range(-0.7, 0.7), 1.5 + randf() * 0.4, randf_range(-0.7, 0.7))
+		var tw := create_tween()
+		tw.tween_interval(i * 0.07)
+		tw.tween_property(mi, "position", hi, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(mi, "scale", Vector3.ONE * 0.62, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_interval(0.12)
+		tw.tween_method(func(v: float):
+			var lp := local_player()
+			if lp and is_instance_valid(mi):
+				mi.position = hi.lerp(lp.global_position + Vector3(0, 1.1, 0), v)
+				mi.scale = Vector3.ONE * lerpf(0.62, 0.15, v), 0.0, 1.0, 0.24).set_ease(Tween.EASE_IN)
+		tw.tween_callback(mi.queue_free)
 
 # ===========================================================================
-# Kuil & kandang
+# Jalur warga (A*)
 # ===========================================================================
-func _build_kuil() -> void:
-	var L: Dictionary = Content.LAYOUT
-	var pos := Vector2(float(L["river_x"]) - 14.0, -30.0)
-	var gy := _height(pos.x, pos.y)
-	for i in range(6):
-		var ang := TAU * i / 6.0
-		var stone := _box(Vector3(pos.x + cos(ang) * 4.0, gy + 1.0, pos.y + sin(ang) * 4.0), Vector3(1.0, 2.0, 1.0), Color(0.5, 0.52, 0.56))
-		stone.rotation.y = ang
-		add_child(stone)
-	var altar := _box(Vector3(pos.x, gy + 0.5, pos.y), Vector3(2.4, 1.0, 2.4), Color(0.45, 0.48, 0.52))
-	add_child(altar)
-	var lb := Label3D.new()
-	lb.text = "Kuil Tenggelam"
-	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lb.font_size = 44
-	lb.pixel_size = 0.006
-	lb.position = Vector3(pos.x, gy + 3.4, pos.y)
-	lb.modulate = Color(0.7, 0.9, 1.0)
-	add_child(lb)
+func _build_nav() -> void:
+	_nav.region = Rect2i(-65, -65, 130, 122)
+	_nav.cell_size = Vector2(2, 2)
+	_nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	_nav.update()
+	for z in range(-65, 57):
+		for x in range(-65, 65):
+			var c := Vector2(x, z) * 2.0
+			var id := Vector2i(x, z)
+			if (terrain.is_water(c.x, c.y) and not (absf(c.y - 10.0) < 2.5 and absf(c.x + 60.0) < 9.0)) or terrain.slope(c.x, c.y) > 0.8:
+				_nav.set_point_solid(id)
+			elif terrain.road_dist(c) > 0.5:
+				_nav.set_point_weight_scale(id, 2.4)   # lebih suka lewat jalan
+	for b in _blocks:
+		var r: Rect2 = (b as Rect2).grow(0.5)
+		for z in range(int(ceil(r.position.y / 2.0)), int(floor(r.end.y / 2.0)) + 1):
+			for x in range(int(ceil(r.position.x / 2.0)), int(floor(r.end.x / 2.0)) + 1):
+				if _nav.is_in_bounds(x, z):
+					_nav.set_point_solid(Vector2i(x, z))
+
+func _nav_cell(p: Vector2) -> Vector2i:
+	var c := Vector2i(roundi(p.x / 2.0), roundi(p.y / 2.0)).clamp(Vector2i(-65, -65), Vector2i(64, 56))
+	if not _nav.is_point_solid(c):
+		return c
+	for r in range(1, 6):
+		for dz in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				var q := c + Vector2i(dx, dz)
+				if _nav.is_in_boundsv(q) and not _nav.is_point_solid(q):
+					return q
+	return c
+
+func find_path(a: Vector2, b: Vector2) -> PackedVector2Array:
+	var pts := _nav.get_point_path(_nav_cell(a), _nav_cell(b))
+	if pts.size() > 1:
+		pts.remove_at(0)
+	pts.append(b)
+	return pts
 
 # ===========================================================================
-# Pemain, NPC, ayam, cuaca
+# Pemain, warga, hewan
 # ===========================================================================
-func _build_players_root() -> void:
-	players_root = Node3D.new()
-	players_root.name = "Players"
-	add_child(players_root)
-
 func add_player(id: int, display: String, local: bool) -> PlayerActor:
 	var existing := players_root.get_node_or_null(str(id))
 	if existing:
+		if display != "...":
+			existing.pname = display
+			existing.name_label.text = display
 		return existing
 	var p: PlayerActor = PlayerScript.new()
 	p.setup(str(id), display, local, self)
-	var L: Dictionary = Content.LAYOUT
-	var base := Vector3(float(L["house"][0]), 0, float(L["house"][1]) + 6.0)
-	var off := Vector3(float((id % 5) - 2) * 1.4, 0.0, float(id % 3) * 1.5)
-	var sp := base + off
-	sp.y = _height(sp.x, sp.z) + 0.1
-	p.position = sp
+	p.position = at(62.0 + float((id % 5) - 2) * 1.3, 68.5 + float(id % 3), 0.15)
 	players_root.add_child(p)
 	if local:
-		p.cam_yaw = 1.3
+		p.cam_yaw = 0.75
 	return p
 
 func remove_player(id: int) -> void:
@@ -900,883 +927,1123 @@ func remove_player(id: int) -> void:
 		n.queue_free()
 
 func local_player() -> PlayerActor:
-	var uid := multiplayer.get_unique_id()
-	var n := players_root.get_node_or_null(str(uid))
-	return n as PlayerActor
+	if players_root == null:
+		return null
+	return players_root.get_node_or_null(str(multiplayer.get_unique_id())) as PlayerActor
 
 func _spawn_npcs() -> void:
 	for id in Content.NPCS:
-		var n = NPCScript.new()
-		n.setup(id)
-		var def: Dictionary = Content.NPCS[id]
-		n.position = Vector3(float(def["home"][0]), _height(float(def["home"][0]), float(def["home"][1])), float(def["home"][1]))
+		var n: NPCActor = NPCScript.new()
+		n.setup(id, self)
 		add_child(n)
 		npcs[id] = n
 
-func _build_weather() -> void:
-	rain = _make_particles(true)
-	snow = _make_particles(false)
-	rain.top_level = true
-	snow.top_level = true
-	rain.visible = false
-	snow.visible = false
-	add_child(rain)
-	add_child(snow)
+func _refresh_animals() -> void:
+	var L: Dictionary = Content.LAYOUT
+	while chicken_nodes.size() < mini(GameState.chickens, 12):
+		var i := chicken_nodes.size()
+		var ch := Models.node(Models.chicken([Color(0.98, 0.95, 0.9), Color(0.8, 0.5, 0.3), Color(0.45, 0.35, 0.32)][i % 3]))
+		ch.position = at(float(L["coop"][0]) + randf_range(-4, 4), float(L["coop"][1]) + randf_range(3.5, 6.0))
+		ch.visibility_range_end = 60.0
+		add_child(ch)
+		chicken_nodes.append(ch)
+	while cow_nodes.size() < mini(GameState.cows, 6):
+		var cow := Models.node(Models.cow_body())
+		var head := Models.node(Models.cow_head(), Vector3(0, 1.22, 0.85))
+		cow.add_child(head)
+		cow.position = at(float(L["barn"][0]) + randf_range(-5, 5), float(L["barn"][1]) + randf_range(5.0, 9.0))
+		cow.visibility_range_end = 80.0
+		add_child(cow)
+		cow_nodes.append(cow)
 
-func _make_particles(is_rain: bool) -> GPUParticles3D:
-	var p := GPUParticles3D.new()
-	p.amount = 350 if is_rain else 250
-	p.lifetime = 1.6 if is_rain else 5.0
-	p.visibility_aabb = AABB(Vector3(-25, -5, -25), Vector3(50, 30, 50))
-	var pm := ParticleProcessMaterial.new()
-	pm.direction = Vector3(0, -1, 0)
-	if is_rain:
-		pm.initial_velocity_min = 14.0
-		pm.initial_velocity_max = 18.0
-		pm.gravity = Vector3(0, -6, 0)
-		pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-		pm.emission_box_extents = Vector3(24, 4, 24)
-	else:
-		pm.initial_velocity_min = 0.6
-		pm.initial_velocity_max = 1.4
-		pm.gravity = Vector3(0, -0.5, 0)
-		pm.spread = 180.0
-		pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-		pm.emission_box_extents = Vector3(24, 6, 24)
-	p.process_material = pm
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.6, 0.7, 0.9, 0.7) if is_rain else Color(1, 1, 1, 0.95)
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	var mesh: Mesh
-	if is_rain:
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.03, 0.55, 0.03)
-		bm.material = m
-		mesh = bm
-	else:
-		var sm := SphereMesh.new()
-		sm.radius = 0.05
-		sm.height = 0.1
-		sm.material = m
-		mesh = sm
-	p.draw_pass_1 = mesh
-	p.emitting = false
-	return p
+func _animate_animals(delta: float) -> void:
+	var L: Dictionary = Content.LAYOUT
+	var lp := local_player()
+	for herd in [[chicken_nodes, L["coop"], 1.3, 5.0], [cow_nodes, L["barn"], 0.8, 8.0]]:
+		for a in herd[0]:
+			var n: MeshInstance3D = a
+			if lp == null or n.global_position.distance_to(lp.global_position) > 60.0:
+				continue
+			var w := float(n.get_meta("wait", 0.0)) - delta
+			var goal: Vector3 = n.get_meta("goal", n.position)
+			var d := goal - n.position
+			d.y = 0.0
+			var ph := float(n.get_meta("ph", randf() * 6.0)) + delta
+			if d.length() > 0.15 and w <= 0.0:
+				var step := d.normalized() * float(herd[2]) * delta
+				n.position = at(n.position.x + step.x, n.position.z + step.z, absf(sin(ph * 11.0)) * (0.05 if herd[2] > 1.0 else 0.025))
+				n.rotation.y = lerp_angle(n.rotation.y, atan2(d.x, d.z), 1.0 - exp(-6.0 * delta))
+				n.rotation.z = sin(ph * 11.0) * (0.09 if herd[2] > 1.0 else 0.02)
+				if n.get_child_count() > 0:
+					(n.get_child(0) as Node3D).rotation.x = sin(ph * 5.0) * 0.06
+			elif d.length() <= 0.15:
+				n.set_meta("wait", randf_range(1.5, 6.0))
+				w = 99.0
+				n.set_meta("goal", at(float(herd[1][0]) + randf_range(-1, 1) * float(herd[3]), float(herd[1][1]) + randf_range(3.6, 3.6 + float(herd[3]) * 0.8)))
+			else:
+				# mematuk / merumput
+				n.rotation.z = 0.0
+				if n.get_child_count() > 0:
+					(n.get_child(0) as Node3D).rotation.x = lerpf((n.get_child(0) as Node3D).rotation.x, 0.75 + sin(ph * 6.0) * 0.06, 0.05)
+				else:
+					n.rotation.x = maxf(0.0, sin(ph * 5.0)) * 0.55
+			if w < 90.0:
+				n.set_meta("wait", w)
+			if w > 0.0 and w < 0.1:
+				n.rotation.x = 0.0
+			n.set_meta("ph", ph)
 
-func weather_kind() -> String:
-	var sk := GameState.season_key()
-	if sk == "winter":
-		return "snow" if (abs(hash(str(GameState.world_seed) + "w" + str(GameState.day))) % 100) < 75 else "clear"
-	var h: int = abs(hash(str(GameState.world_seed) + "_" + str(GameState.day))) % 100
-	match sk:
-		"spring":
-			return "rain" if h < 35 else "clear"
-		"autumn":
-			return "rain" if h < 42 else "clear"
-		"summer":
-			return "rain" if h < 8 else "clear"
-	return "clear"
+# ===========================================================================
+# Hasil alam harian (jamur, herbal, kerang, madu)
+# ===========================================================================
+func _spawn_forage() -> void:
+	for i in forage_nodes:
+		forage_nodes[i][0].queue_free()
+	forage_nodes.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = GameState.world_seed + GameState.day * 1319
+	var sets := [["jamur", 11, -122.0, -72.0, -90.0, 80.0], ["herbal", 9, -122.0, -72.0, -90.0, 80.0], ["madu", 3, -122.0, -72.0, -90.0, 80.0],
+		["herbal", 10, -45.0, 110.0, -35.0, 88.0], ["jamur", 6, -48.0, 110.0, -48.0, 88.0], ["kerang", 11, -45.0, 110.0, 99.0, 104.0]]
+	var idx := 0
+	for s in sets:
+		for n in int(s[1]):
+			for t in 12:
+				var p := Vector2(rng.randf_range(s[2], s[3]), rng.randf_range(s[4], s[5]))
+				if not _free_spot(p, 0.8) or terrain.slope(p.x, p.y) > 0.6 or p.distance_to(Vector2(0, -76)) < 34.0:
+					continue
+				if not GameState.daily.has("fg_%d" % idx):
+					var mi := Models.node(Models.item(s[0]), at(p.x, p.y, 0.24), rng.randf() * TAU, 0.62)
+					mi.visibility_range_end = 45.0
+					add_child(mi)
+					forage_nodes[idx] = [mi, s[0]]
+				break
+			idx += 1
 
 # ===========================================================================
 # Loop utama
 # ===========================================================================
 func _process(delta: float) -> void:
 	GameState.played_seconds += delta
-	_update_sky()
-
-	# otoritas waktu
+	var midnight := false
+	if not _paused_offline():
+		midnight = GameState.tick(delta)
 	if MultiplayerManager.is_authority():
-		if GameState.tick_authority(delta):
-			host_sleep("Kamu kelelahan dan pingsan...")
+		if midnight and not _sleeping:
+			host_sleep("Kamu tertidur di jalan. Bima menggendongmu pulang.")
 		_sync_accum += delta
 		if _sync_accum >= 2.0 and MultiplayerManager.mode == "host":
 			_sync_accum = 0.0
 			MultiplayerManager.broadcast_time(GameState.hour)
-
-	# cuaca mengikuti pemain lokal
 	var lp := local_player()
-	var w := weather_kind()
-	rain.emitting = w == "rain"
-	snow.emitting = w == "snow"
-	rain.visible = rain.emitting
-	snow.visible = snow.emitting
+	windmill_blades.rotation.z -= delta * 0.7
+	beacon.rotation.y += delta * 0.8
+	_animate_animals(delta)
 	if lp:
-		rain.global_position = lp.global_position + Vector3(0, 12, 0)
-		snow.global_position = lp.global_position + Vector3(0, 12, 0)
+		sky.position = lp.global_position
+		rain.global_position = lp.global_position + Vector3(0, 11, 0)
+		snow.global_position = lp.global_position + Vector3(0, 8, 0)
+	_slow -= delta
+	if _slow <= 0.0:
+		_slow = 0.35
+		_update_sky()
+		_slow_update(lp)
+	_scan -= delta
+	if _scan <= 0.0 and lp:
+		_scan = 0.08
+		target = _find_target(lp)
+		_show_target()
+		if action_held and lp.busy <= 0.0 and str(target.get("rep", "")) != "":
+			do_action()
+	if quest_arrow.visible:
+		quest_arrow.rotation.y += delta * 2.2
+		quest_arrow.position.y = float(quest_arrow.get_meta("y", 0.0)) + sin(Time.get_ticks_msec() * 0.004) * 0.18
+	if target_ring.visible:
+		target_ring.rotation.y += delta * 1.1
+	_update_fishing(delta)
 
-	# penanda festival
-	var fs := GameState.current_festivals()
-	festival_marker.visible = not fs.is_empty()
-	if not fs.is_empty():
-		var glow := festival_marker.get_child(0) as MeshInstance3D
-		if glow:
-			var m := glow.get_surface_override_material(0) as StandardMaterial3D
-			if m:
-				m.emission_energy_multiplier = 1.0 + sin(GameState.hour * 3.0) * 0.4
+func _paused_offline() -> bool:
+	# dialog & menu menghentikan jam di mode sendiri, supaya bisa membaca dengan tenang
+	return MultiplayerManager.mode == "offline" and (_sleeping or (ui != null and ui.blocks_game()))
 
-	# jumlah ayam visual
-	if chicken_nodes.size() != GameState.chickens:
-		_refresh_chickens()
+func _slow_update(lp: PlayerActor) -> void:
+	var w := GameState.weather_kind()
+	for q in [[rain, "rain"], [snow, "snow"]]:
+		if q[0].emitting != (w == q[1]):
+			q[0].emitting = w == q[1]
+			q[0].visible = w == q[1]
+	festival_marker.visible = not GameState.current_festivals().is_empty()
+	_refresh_animals()
+	if lp == null:
+		return
+	# misi kunjungan
+	for qid in GameState.quests_active.duplicate():
+		var q := Story.def(str(qid))
+		if not q.is_empty() and str(q["type"]) == "visit":
+			var pl: Array = Content.PLACES[q["target"]]
+			if Vector2(lp.global_position.x - float(pl[1]), lp.global_position.z - float(pl[2])).length() < float(pl[3]) and (not q.get("night", false) or GameState.hour >= 19.0):
+				GameState.mark_visit(str(qid))
+	var qp = quest_target()
+	quest_arrow.visible = qp != null and lp.global_position.distance_to(qp) > 3.5
+	if qp != null:
+		quest_arrow.position = Vector3(qp.x, qp.y + 2.7, qp.z)
+		quest_arrow.set_meta("y", qp.y + 2.7)
 
-	# refresh petak saat berubah (murah: hanya saat sinyal)
-	pass
+## Posisi yang ditunjuk misi aktif (Vector3 atau null)
+func quest_target() -> Variant:
+	var q := Story.def(GameState.current_quest())
+	if q.is_empty():
+		return null
+	var tg = q["target"]
+	var p := GameState.quest_progress(q)
+	match str(q["type"]):
+		"talk": return npc_spot(str(tg))
+		"talk_many":
+			for id in tg:
+				if not (GameState.quest_talked.get(q["id"], []) as Array).has(id):
+					return npc_spot(str(id))
+		"meet":
+			var best = null
+			var lp := local_player()
+			for id in npcs:
+				if not GameState.flags.has("talk_" + str(id)) and str(id) != "wiryo" and lp:
+					if best == null or npcs[id].global_position.distance_to(lp.global_position) < best.distance_to(lp.global_position):
+						best = npcs[id].global_position
+			return best
+		"deliver":
+			if int(p[0]) >= int(p[1]):
+				return npc_spot(str(q["to"]))
+			for k in tg:
+				if GameState.count_item(str(k)) < int(tg[k]):
+					return _source_of(str(k))
+		"visit":
+			var pl: Array = Content.PLACES[tg]
+			return at(pl[1], pl[2])
+		"count":
+			var key := str(tg)
+			if key.begins_with("mine:"):
+				return _source_of(key.substr(5))
+			if key.begins_with("fish"):
+				return Vector3(18, 0.1, 114) if key != "fish:arwana" else at(-50, 16)
+			if key in ["orders"]:
+				return at(-2, 4.5)
+			if key == "ship_total":
+				return at(52, 59.5)
+			if key == "forage_total":
+				return at(-86, 10)
+			if key in ["till", "water", "plant", "harvest_total"] or key.begins_with("plant") or key.begins_with("harvest"):
+				return at(32, 52)
+		"counts":
+			return at(0, -114)
+		"kinds":
+			return Vector3(18, 0.1, 114)
+		"flag":
+			match str(tg):
+				"bought_seed": return at(-32, 0)
+				"slept": return at(62, 66.5)
+				"axe_t2", "pick_t2": return npc_spot("arif")
+				"menang_lomba": return at(-10, 10)
+		"own", "chickens": return at(-32, 0) if q["id"] != "q24" else null
+		"cows": return npc_spot("yanto")
+		"house": return at(62, 66.5)
+		"bundle": return at(-94, -29) if tg == "b_sunga" else at(14, -13.5)
+		"bundle_all": return at(14, -13.5)
+	return null
 
+func npc_spot(id: String) -> Vector3:
+	return npcs[id].global_position
+
+func _source_of(item: String) -> Variant:
+	var lp := local_player()
+	match item:
+		"kayu", "batu":
+			var arr := tree_nodes if item == "kayu" else rock_nodes
+			var best = null
+			for i in arr.size():
+				var n: Node3D = arr[i]
+				if n.visible and (item == "kayu" or rock_zone[i] == "surface") and terrain.is_water(n.position.x, n.position.z) == false:
+					if n.position.x < -58.0 and not GameState.wflags.has("jembatan"):
+						continue
+					if best == null or n.position.distance_to(lp.global_position) < best.distance_to(lp.global_position):
+						best = n.position
+			return best
+		"besi": return at(0, -70) if GameState.wflags.has("tambang") else _source_of("batu")
+		"emas", "permata", "pecahan": return at(0, -114)
+		"telur": return at(50, 39.5)
+		"susu": return at(84, 53)
+		"kerang": return at(18, 100)
+		"jamur", "madu": return at(-86, 10) if GameState.wflags.has("jembatan") else null
+		"herbal", "sup", "kue", "jus", "roti", "ramuan", "bubur", "keju", "sup_ikan", "nasi_goreng": return null
+		"pakan": return at(-32, 0)
+	if Content.FISH.has(item):
+		return Vector3(18, 0.1, 114)
+	if Content.CROPS.has(item):
+		return at(32, 52)
+	return null
+
+# ===========================================================================
+# Musim, hari, segarkan tampilan
+# ===========================================================================
 func _on_season(_s: int) -> void:
 	_apply_season()
 
 func _apply_season() -> void:
-	if terrain_mat:
-		var tint := Color.WHITE
-		match GameState.season_key():
-			"summer":
-				tint = Color(1.06, 1.0, 0.88)
-			"autumn":
-				tint = Color(1.12, 0.92, 0.76)
-			"winter":
-				tint = Color(0.86, 0.93, 1.05)
-		terrain_mat.albedo_color = tint
-	_apply_tree_colors()
+	var leaf := Color(0.42, 0.66, 0.22)
+	var grass := Color(0.36, 0.56, 0.2)
+	match GameState.season_key():
+		"summer":
+			leaf = Color(0.27, 0.55, 0.17)
+			grass = Color(0.36, 0.52, 0.15)
+		"autumn":
+			leaf = Color(0.92, 0.44, 0.1)
+			grass = Color(0.55, 0.47, 0.18)
+		"winter":
+			leaf = Color(0.55, 0.62, 0.6)
+			grass = Color(0.42, 0.48, 0.34)
+	RenderingServer.global_shader_parameter_set("leaf_tint", leaf)
+	RenderingServer.global_shader_parameter_set("grass_tint", grass)
+	RenderingServer.global_shader_parameter_set("snow_amount", 0.9 if GameState.season_key() == "winter" else 0.0)
+	for i in orchard.size():
+		orchard[i].get_node("Buah").visible = GameState.season_key() == ("summer" if i == 1 else "autumn") and not GameState.daily.has("orch_%d" % i)
 
 func _on_day(_d: int) -> void:
 	_refresh_all_visuals()
-	if ui:
-		ui.toast("Selamat pagi! " + GameState.date_string(), Color(1.0, 0.95, 0.75))
-		var fs := GameState.current_festivals()
-		for f in fs:
-			ui.toast("🎉 %s — %s" % [f["name"], f["desc"]], Color(1.0, 0.85, 0.4))
+	for id in npcs:
+		npcs[id].reset_day()
+
+func _on_quests() -> void:
+	for id in npcs:
+		npcs[id].update_mark()
 
 func _refresh_all_visuals() -> void:
 	for i in tree_pos.size():
-		var st = GameState.trees.get(str(i), {"a": 1, "rd": 0, "hp": 3})
-		_set_tree_visual(i, int(st.get("a", 1)) == 1)
+		_set_tree(i, int(GameState.trees.get(str(i), {}).get("a", 1)) == 1)
 	for i in rock_pos.size():
-		var rs = GameState.rocks.get(str(i), {"a": 1, "rd": 0, "hp": 3})
-		_set_rock_visual(i, int(rs.get("a", 1)) == 1)
-	for p in plot_nodes:
-		p.refresh()
+		_set_rock(i, int(GameState.rocks.get(str(i), {}).get("a", 1)) == 1)
+	refresh_plots()
 	_rebuild_house()
 	_update_barriers()
-	_apply_tree_colors()
+	_spawn_forage()
+	_apply_season()
+	_on_quests()
+	if GameState.flags.has("anak_lahir") and child_rig == null:
+		child_rig = CharacterRig.new()
+		add_child(child_rig)
+		child_rig.build({"hair": "spiky", "shirt": Color(0.98, 0.8, 0.4), "scale": 0.52})
+		child_rig.position = at(59.0, 68.0)
+		child_rig.rotation.y = 0.4
 
 func refresh_plots() -> void:
 	for p in plot_nodes:
 		p.refresh()
+	_refresh_soil()
+
+func _refresh_soil() -> void:
+	var mm := soil_mm.multimesh
+	for i in plot_nodes.size():
+		var p = GameState.plots.get(str(i))
+		var pos: Vector3 = plot_nodes[i].position
+		if p == null:
+			mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.001), pos - Vector3(0, 3, 0)))
+		else:
+			mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, pos + Vector3(0, 0.03, 0)))
+			mm.set_instance_color(i, Color(0.43, 0.29, 0.2) if int(p.get("w", 0)) == 1 else Color(0.58, 0.41, 0.27))
+
+func _update_barriers() -> void:
+	var jb := GameState.wflags.has("jembatan")
+	bridge_ok.visible = jb
+	bridge_broken.visible = not jb
+	for p in terrain.platforms:
+		if p["id"] == "jembatan":
+			p["open"] = jb
+	_solid(bridge_ok, jb)
+	for q in [[mine_bars, "tambang"], [deep_bars, "tambang_dalam"]]:
+		var open := GameState.wflags.has(q[1])
+		q[0].visible = not open
+		_solid(q[0], not open)
+	var gh := GameState.wflags.has("rumah_kaca")
+	greenhouse.visible = gh
+	_solid(greenhouse, gh)
+	kuil_light.visible = GameState.wflags.has("kuil")
+
+func _solid(n: Node, on: bool) -> void:
+	for c in n.find_children("*", "CollisionShape3D", true, false):
+		c.set_deferred("disabled", not on)
 
 # ===========================================================================
-# Interaksi
+# Sasaran aksi: satu tombol memilih sendiri apa yang masuk akal
 # ===========================================================================
-func _nearest_npc(max_d: float) -> NPCActor:
-	var best: NPCActor = null
-	var bd := max_d
-	for id in npcs:
-		var n: NPCActor = npcs[id]
-		var d := _player_dist(n)
-		if d < bd:
-			bd = d
-			best = n
-	return best
-
-func _player_dist(node: Node3D) -> float:
-	var lp := local_player()
-	if lp == null:
-		return 999.0
-	return lp.global_position.distance_to(node.global_position)
-
-func _nearest_plot(max_d: float) -> FarmPlot:
-	var best: FarmPlot = null
-	var bd := max_d
-	for p in plot_nodes:
-		var d := _player_dist(p)
-		if d < bd:
-			bd = d
-			best = p
-	return best
-
-func _front_point(dist: float) -> Vector2:
-	var lp := local_player()
-	if lp == null:
-		return Vector2.ZERO
-	var yaw: float = lp.cam_yaw
-	var dir := Vector3(-sin(yaw), 0, -cos(yaw))
-	var p: Vector3 = lp.global_position + dir * dist
-	return Vector2(p.x, p.z)
-
-func _nearest_tree(max_d: float) -> int:
-	var lp := local_player()
-	if lp == null:
-		return -1
-	var best := -1
-	var bd := max_d
-	for i in tree_pos.size():
-		var st = GameState.trees.get(str(i), {"a": 1})
-		if int(st.get("a", 1)) == 0:
-			continue
-		var d := Vector2(lp.global_position.x, lp.global_position.z).distance_to(Vector2(tree_pos[i].x, tree_pos[i].z))
-		if d < bd:
-			bd = d
-			best = i
-	return best
-
-func _nearest_rock(max_d: float) -> int:
-	var lp := local_player()
-	if lp == null:
-		return -1
-	var best := -1
-	var bd := max_d
-	for i in rock_pos.size():
-		var st = GameState.rocks.get(str(i), {"a": 1})
-		if int(st.get("a", 1)) == 0:
-			continue
-		var d := Vector2(lp.global_position.x, lp.global_position.z).distance_to(Vector2(rock_pos[i].x, rock_pos[i].z))
-		if d < bd:
-			bd = d
-			best = i
-	return best
-
-func _marker_dist(pos: Vector2) -> float:
-	var lp := local_player()
-	if lp == null:
-		return 999.0
-	return Vector2(lp.global_position.x, lp.global_position.z).distance_to(pos)
-
-func do_interact() -> void:
+func _markers() -> Array:
 	var L: Dictionary = Content.LAYOUT
-	# NPC dulu
-	var npc := _nearest_npc(2.8)
-	if npc:
-		talk_to_npc(npc.npc_id)
-		return
-	# petak siap panen
-	var plot := _nearest_plot(2.4)
-	if plot:
-		var p = GameState.plots.get(str(plot.idx))
-		if p != null and int(p.get("r", 0)) == 1:
-			harvest_plot(plot.idx)
-			return
-	# penanda
-	var markers := [
-		["bin", Vector2(float(L["bin"][0]), float(L["bin"][1])), 3.0],
-		["house", Vector2(float(L["house"][0]), float(L["house"][1]) + 4.0), 3.5],
-		["coop", Vector2(float(L["coop"][0]), float(L["coop"][1]) + 2.5), 4.0],
-		["balai", Vector2(float(L["balai"][0]), float(L["balai"][1]) + 4.5), 5.0],
-		["kuil", Vector2(float(L["river_x"]) - 14.0, -30.0), 6.0],
-		["festival", Vector2(float(L["square"][0]) + 6.0, float(L["square"][1]) + 4.0), 5.0],
+	var out := [
+		["bin", Vector2(L["bin"][0], float(L["bin"][1]) + 1.0), 2.4, "Jual", "bin"],
+		["house", Vector2(62, 66.2), 2.8, "Rumah", "home"],
+		["coop", Vector2(L["coop"][0], float(L["coop"][1]) + 2.6), 2.6, "Kandang", "hand"],
+		["barn", Vector2(L["barn"][0], float(L["barn"][1]) + 3.8), 2.8, "Kandang", "hand"],
+		["balai", Vector2(14, -17.0), 5.2, "Bundle", "bundle"],
+		["board", Vector2(L["board"][0], float(L["board"][1]) + 0.9), 2.3, "Pesanan", "book"],
+		["kuil", Vector2(L["kuil"][0], L["kuil"][1]), 4.6, "Kuil", "bundle"],
+		["shop", Vector2(-32, -2.2), 2.6, "Toko", "shop"],
 	]
-	var best_kind := ""
-	var bd := 999.0
-	for m in markers:
-		var d := _marker_dist(m[1])
-		if d < float(m[2]) and d < bd:
-			bd = d
-			best_kind = str(m[0])
-	if best_kind != "":
-		match best_kind:
-			"bin": open_bin_menu()
-			"house": open_house_menu()
-			"coop": open_coop_menu()
-			"balai":
-				if bool(GameState.wflags.get("balai_bersih", false)):
-					ui.toggle_panel("bundles")
-				else:
-					GameState.notify("Balai desa masih berdebu. Selesaikan misi membersihkannya.", Color(1, 0.7, 0.5))
-			"kuil": use_kuil()
-			"festival": use_festival()
-		return
-	# pohon buah
-	for i in orchard.size():
-		if _player_dist(orchard[i]) < 3.5:
-			harvest_orchard(i)
+	if not GameState.current_festivals().is_empty():
+		out.append(["festival", Vector2(-10, 10), 4.0, "Festival", "star"])
+	return out
+
+func _find_target(lp: PlayerActor) -> Dictionary:
+	if not fishing.is_empty():
+		return {}
+	var me := lp.global_position
+	var me2 := Vector2(me.x, me.z)
+	var f := lp.facing()
+	var f2 := Vector2(f.x, f.z)
+	var best := {}
+	var score := [99.0]   # array supaya bisa diubah dari dalam lambda
+	var consider := func(pos: Vector3, reach: float, bonus: float, data: Dictionary) -> void:
+		var d := Vector2(pos.x, pos.z) - me2
+		var l := d.length()
+		if l > reach:
 			return
-
-func do_tool() -> void:
+		var s := l - (d / maxf(l, 0.01)).dot(f2) * 0.9 - bonus
+		if s < score[0]:
+			score[0] = s
+			best.clear()
+			best.merge(data)
+			best["pos"] = pos
+	for id in npcs:
+		if npcs[id].visible:
+			consider.call(npcs[id].global_position, 2.7, 1.6, {"kind": "npc", "id": id, "label": "Bicara", "icon": "talk"})
+	for m in _markers():
+		consider.call(at(m[1].x, m[1].y), m[2], 0.5, {"kind": m[0], "label": m[3], "icon": m[4], "flat": true})
+	for i in forage_nodes:
+		consider.call(forage_nodes[i][0].position, 1.9, 0.8, {"kind": "forage", "id": i, "label": "Petik", "icon": "hand", "rep": "y"})
+	for i in orchard.size():
+		if orchard[i].get_node("Buah").visible:
+			consider.call(orchard[i].position, 2.8, 0.3, {"kind": "orchard", "id": i, "label": "Petik", "icon": "hand"})
 	var sel := GameState.selected_item()
-	if sel == "":
-		GameState.notify("Pilih item di hotbar dulu (1-9).", Color(0.9, 0.9, 0.7))
-		return
-	if Content.TOOLS.has(sel):
-		_use_tool_item(sel)
-		return
-	var crop_id := Content.crop_of_seed(sel)
-	if crop_id != "":
-		plant_seed(crop_id)
-		return
-	var energy := Content.item_energy(sel)
-	if energy > 0 and GameState.has_item(sel):
-		GameState.remove_item(sel, 1)
-		GameState.heal_energy(energy)
-		GameState.notify("Makan %s: +%d energi" % [Content.item_name(sel), energy], Color(0.7, 1, 0.7))
-		return
-	GameState.notify("%s tidak bisa dipakai di sini." % Content.item_name(sel), Color(0.9, 0.8, 0.6))
+	if GameState.has_item("kapak"):
+		for i in tree_pos.size():
+			if absf(tree_pos[i].x - me.x) < 3.0 and absf(tree_pos[i].z - me.z) < 3.0 and int(GameState.trees.get(str(i), {}).get("a", 1)) == 1:
+				consider.call(tree_pos[i], 2.3, 0.7 if sel == "kapak" else 0.0, {"kind": "tree", "id": i, "label": "Tebang", "icon": "item:kapak", "rep": "y"})
+	if GameState.has_item("linggis"):
+		for i in rock_pos.size():
+			if absf(rock_pos[i].x - me.x) < 3.0 and absf(rock_pos[i].z - me.z) < 3.0 and int(GameState.rocks.get(str(i), {}).get("a", 1)) == 1:
+				consider.call(rock_pos[i], 2.4, 0.7 if sel == "linggis" else 0.0, {"kind": "rock", "id": i, "label": "Tambang", "icon": "item:linggis", "rep": "y"})
+	# petak di depan kaki, lalu petak di bawah kaki
+	for dist in [1.15, 0.2]:
+		var cell := plot_index_at(me2 + f2 * dist)
+		if cell >= 0 and plot_open(cell):
+			var act := _plot_action(cell)
+			if not act.is_empty():
+				consider.call(plot_nodes[cell].position, 2.2, 0.6, act)
+				break
+	if best.is_empty() and GameState.has_item("pancing"):
+		for a in [0.0, 0.5, -0.5]:
+			var w := me2 + f2.rotated(a) * 3.0
+			if terrain.is_water(w.x, w.y) and terrain.ground_y(w.x, w.y) < Terrain.WATER_Y - 0.15:
+				return {"kind": "fish", "label": "Pancing", "icon": "item:pancing", "pos": Vector3(w.x, Terrain.WATER_Y, w.y), "flat": true}
+	return best
 
+func _seed_for_season(need_any: bool) -> String:
+	var sel := GameState.selected_item()
+	for id in [sel] + GameState.hotbar + (GameState.inventory.keys() if need_any else []):
+		var cid := Content.crop_of_seed(str(id))
+		if cid != "" and GameState.has_item(str(id)) and str(Content.CROPS[cid]["season"]) in ["any", GameState.season_key()]:
+			return cid
+	return ""
+
+func _plot_action(cell: int) -> Dictionary:
+	var p = GameState.plots.get(str(cell))
+	if p == null:
+		return {"kind": "till", "id": cell, "label": "Cangkul", "icon": "item:cangkul", "rep": "y"}
+	var r := int(p.get("r", 0))
+	if r == 1:
+		return {"kind": "harvest", "id": cell, "label": "Panen", "icon": "item:" + str(p["c"]), "rep": "y"}
+	if r == -1:
+		return {"kind": "clear", "id": cell, "label": "Bersihkan", "icon": "item:cangkul", "rep": "y"}
+	if str(p.get("c", "")) == "":
+		var cid := ""
+		if cell >= Content.GREENHOUSE_FROM and Content.crop_of_seed(GameState.selected_item()) != "":
+			cid = Content.crop_of_seed(GameState.selected_item())
+		else:
+			cid = _seed_for_season(true)
+		if cid == "":
+			return {}
+		return {"kind": "plant", "id": cell, "crop": cid, "label": "Tanam", "icon": "item:benih_" + cid, "rep": "y"}
+	if int(p.get("w", 0)) == 0:
+		return {"kind": "water", "id": cell, "label": "Siram", "icon": "item:kaleng", "rep": "y"}
+	return {}
+
+func _show_target() -> void:
+	target_ring.visible = not target.is_empty() and target.has("pos")
+	if target_ring.visible:
+		var p: Vector3 = target["pos"]
+		target_ring.position = Vector3(p.x, maxf(p.y, terrain.floor_y(p.x, p.z)) + 0.08, p.z)
+		target_ring.scale = Vector3.ONE * (0.95 if str(target["kind"]) in ["till", "plant", "water", "harvest", "clear"] else (0.55 if target["kind"] == "forage" else 0.85))
+	if ui:
+		ui.set_action(target)
+
+# ---------------------------------------------------------------------------
+# Menjalankan aksi
+# ---------------------------------------------------------------------------
 func _tool_energy(tool_id: String) -> float:
-	var base := float(Content.TOOLS[tool_id]["energy"])
+	return float(Content.TOOLS[tool_id]["energy"]) * (1.0 - 0.15 * (int(GameState.tool_tier.get(tool_id, 1)) - 1))
+
+func _begin(lp: PlayerActor, anim: String, impact: float, fn: Callable) -> void:
+	var dur := float(CharacterRig.ACT_TIME.get(anim, 0.8))
+	lp.busy = dur * 0.95
+	lp.face_to(target["pos"])
+	lp.rig.act(anim)
+	if MultiplayerManager.is_online():
+		MultiplayerManager.do_action("anim", {"p": lp.peer_id, "a": anim})
+	get_tree().create_timer(dur * impact).timeout.connect(func():
+		if is_inside_tree():
+			fn.call())
+
+func do_action() -> void:
+	var lp := local_player()
+	if lp == null or lp.busy > 0.0 or lp.frozen or target.is_empty():
+		return
+	var id = target.get("id", 0)
+	var pos: Vector3 = target["pos"]
+	match str(target["kind"]):
+		"npc": talk_to_npc(str(id))
+		"bin": open_bin_menu()
+		"house": open_house_menu()
+		"coop": open_coop_menu()
+		"barn": open_barn_menu()
+		"board": ui.toggle_panel("orders")
+		"shop": ui.toggle_panel("shop")
+		"kuil": use_kuil()
+		"festival": use_festival()
+		"balai":
+			if GameState.wflags.has("balai_bersih"):
+				ui.toggle_panel("bundles")
+			else:
+				GameState.notify("Balai Desa masih penuh debu. Lanjutkan cerita untuk membukanya.", Color(1, 0.8, 0.55))
+		"fish": start_fishing(pos)
+		"forage":
+			_begin(lp, "harvest", 0.5, func(): _take_forage(int(id)))
+		"orchard":
+			if GameState.use_energy(2.0):
+				_begin(lp, "harvest", 0.5, func(): _harvest_orchard(int(id)))
+		"till":
+			var cells: Array = _area_cells(int(id), "cangkul").filter(func(c): return not GameState.plots.has(str(c)))
+			if GameState.use_energy(_tool_energy("cangkul")):
+				_begin(lp, "hoe", 0.55, func(): _till(cells))
+		"clear":
+			if GameState.use_energy(2.0):
+				_begin(lp, "hoe", 0.55, func():
+					_set_plot(int(id), {"c": "", "g": 0, "w": 0, "r": 0})
+					burst(pos, Color(0.5, 0.4, 0.25), 10))
+		"water":
+			var cells2: Array = _area_cells(int(id), "kaleng").filter(func(c):
+				var p = GameState.plots.get(str(c))
+				return p != null and str(p.get("c", "")) != "" and int(p.get("w", 0)) == 0 and int(p.get("r", 0)) == 0)
+			if GameState.use_energy(_tool_energy("kaleng")):
+				_begin(lp, "water", 0.45, func(): _water_cells(cells2))
+		"plant":
+			var seed_id := str(target["crop"])
+			_begin(lp, "plant", 0.5, func(): _plant(int(id), seed_id))
+		"harvest":
+			if GameState.use_energy(1.0):
+				_begin(lp, "harvest", 0.5, func(): harvest_plot(int(id)))
+		"tree":
+			if GameState.use_energy(_tool_energy("kapak")):
+				_begin(lp, "chop", 0.55, func(): _hit_tree(int(id)))
+		"rock":
+			if GameState.use_energy(_tool_energy("linggis")):
+				_begin(lp, "mine", 0.55, func(): _hit_rock(int(id)))
+
+## Alat naik level bekerja di lebih banyak petak: lv2 = 3 berjajar, lv3 = 3x3
+func _area_cells(cell: int, tool_id: String) -> Array:
 	var tier := int(GameState.tool_tier.get(tool_id, 1))
-	return base * (1.0 - 0.12 * (tier - 1))
+	if tier <= 1:
+		return [cell]
+	var out: Array = []
+	var c := plot_position(cell)
+	var f := local_player().facing()
+	var side := Vector2(1, 0) if absf(f.z) > absf(f.x) else Vector2(0, 1)
+	var s := float(Content.LAYOUT["plot_size"])
+	for a in [-1, 0, 1]:
+		for b in ([0] if tier == 2 else [-1, 0, 1]):
+			var i := plot_index_at(c + side * a * s + Vector2(side.y, side.x) * b * s)
+			if i >= 0 and plot_open(i):
+				out.append(i)
+	return out
 
-func _use_tool_item(tool_id: String) -> void:
-	if not GameState.has_item(tool_id):
-		GameState.notify("Kamu belum punya %s. Beli di toko!" % Content.TOOLS[tool_id]["name"], Color(1, 0.6, 0.5))
-		return
-	match tool_id:
-		"cangkul":
-			var cell := plot_index_at(_front_point(1.8))
-			if cell < 0:
-				GameState.notify("Cangkul hanya di area kebun.", Color(0.9, 0.8, 0.6))
-				return
-			if GameState.plots.has(str(cell)):
-				GameState.notify("Petak ini sudah dicangkul.", Color(0.9, 0.9, 0.7))
-				return
-			if not GameState.use_energy(_tool_energy("cangkul")):
-				return
-			var np: Vector2 = plot_position(cell)
-			var data := {"c": "", "g": 0, "w": 0, "r": 0}
-			GameState.plots[str(cell)] = data
+func _set_plot(i: int, data: Dictionary) -> void:
+	GameState.plots[str(i)] = data
+	MultiplayerManager.do_action("plot", {"i": i, "p": data})
+	plot_nodes[i].refresh()
+	_refresh_soil()
+
+func _till(cells: Array) -> void:
+	for c in cells:
+		if not GameState.plots.has(str(c)):
+			_set_plot(c, {"c": "", "g": 0, "w": 1 if GameState.weather_kind() == "rain" else 0, "r": 0})
+			burst(plot_nodes[c].position + Vector3(0, 0.15, 0), Color(0.45, 0.31, 0.2), 9)
 			GameState.bump("till", 1)
-			MultiplayerManager.do_action("plot", {"i": cell, "p": data})
-			refresh_plots()
-		"kaleng":
-			var plot := _nearest_plot(2.4)
-			if plot == null:
-				return
-			var p = GameState.plots.get(str(plot.idx))
-			if p == null:
-				GameState.notify("Cangkul dulu petaknya.", Color(0.9, 0.8, 0.6))
-				return
-			if str(p.get("c", "")) == "":
-				GameState.notify("Belum ada tanaman di petak ini.", Color(0.9, 0.9, 0.7))
-				return
-			if int(p.get("w", 0)) == 1:
-				return
-			if not GameState.use_energy(_tool_energy("kaleng")):
-				return
-			p["w"] = 1
-			GameState.bump("water", 1)
-			MultiplayerManager.do_action("plot", {"i": plot.idx, "p": p})
-			refresh_plots()
-		"kapak":
-			var ti := _nearest_tree(3.0)
-			if ti < 0:
-				return
-			if not GameState.use_energy(_tool_energy("kapak")):
-				return
-			var st: Dictionary = GameState.trees.get(str(ti), {"a": 1, "rd": 0, "hp": 3})
-			var hp := int(st.get("hp", 3)) - int(GameState.tool_tier.get("kapak", 1))
-			if hp <= 0:
-				st["a"] = 0
-				st["rd"] = GameState.day + 6
-				st["hp"] = 3
-				var got := 2 + int(GameState.tool_tier.get("kapak", 1))
-				GameState.add_item("kayu", got)
-				GameState.notify("Mendapat Kayu x%d" % got, Color(0.8, 0.7, 0.5))
-			else:
-				st["hp"] = hp
-				GameState.notify("Pohon... (%d lagi)" % hp, Color(0.8, 0.8, 0.6))
-			GameState.trees[str(ti)] = st
-			MultiplayerManager.do_action("tree", {"i": ti, "s": st})
-			_set_tree_visual(ti, int(st["a"]) == 1)
-		"linggis":
-			var ri := _nearest_rock(3.0)
-			if ri < 0:
-				return
-			if not GameState.use_energy(_tool_energy("linggis")):
-				return
-			var rs: Dictionary = GameState.rocks.get(str(ri), {"a": 1, "rd": 0, "hp": 3})
-			var hp2 := int(rs.get("hp", 3)) - int(GameState.tool_tier.get("linggis", 1))
-			if hp2 > 0:
-				rs["hp"] = hp2
-				GameState.rocks[str(ri)] = rs
-				MultiplayerManager.do_action("rock", {"i": ri, "s": rs})
-				GameState.notify("Batu... (%d lagi)" % hp2, Color(0.8, 0.8, 0.7))
-				return
-			rs["a"] = 0
-			rs["rd"] = GameState.day + 5
-			rs["hp"] = 3
-			GameState.rocks[str(ri)] = rs
-			MultiplayerManager.do_action("rock", {"i": ri, "s": rs})
-			_set_rock_visual(ri, false)
-			_mine_yield(rock_zone[ri])
+	local_player().shake(0.12)
 
-func _mine_yield(zone: String) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = GameState.world_seed + GameState.day * 131 + int(GameState.counters.get("mine_total", 0))
-	var r := rng.randf()
-	match zone:
-		"surface":
-			GameState.add_item("batu", 1 + rng.randi_range(0, 1))
-			if r < 0.3:
-				GameState.add_item("besi", 1)
-				GameState.notify("Dapat Batu + Bijih Besi!", Color(0.9, 0.85, 0.7))
-			else:
-				GameState.notify("Dapat Batu.", Color(0.8, 0.8, 0.8))
-			GameState.bump("mine:batu", 1)
-		"shallow":
-			GameState.add_item("besi", 1 + (1 if r < 0.35 else 0))
-			if r < 0.15:
-				GameState.add_item("emas", 1)
-				GameState.notify("Dapat Bijih Emas!", Color(1, 0.9, 0.4))
-			else:
-				GameState.notify("Dapat Bijih Besi.", Color(0.85, 0.8, 0.75))
-			GameState.bump("mine:besi", 1)
-		"deep":
-			var rr := rng.randf()
-			if rr < 0.4:
-				GameState.add_item("permata", 1)
-				GameState.notify("BATU PERMATA! Langka!", Color(0.5, 0.95, 1))
-				GameState.bump("mine:permata", 1)
-			elif rr < 0.75:
-				GameState.add_item("emas", 1)
-				GameState.notify("Dapat Bijih Emas.", Color(1, 0.9, 0.4))
-				GameState.bump("mine:emas", 1)
-			else:
-				GameState.add_item("besi", 2)
-				GameState.notify("Dapat Bijih Besi x2.", Color(0.85, 0.8, 0.75))
-				GameState.bump("mine:besi", 1)
+func _water_cells(cells: Array) -> void:
+	for c in cells:
+		var p = GameState.plots.get(str(c))
+		if p == null or int(p.get("w", 0)) == 1:
+			continue
+		p["w"] = 1
+		_set_plot(c, p)
+		plot_nodes[c].shake()
+		burst(plot_nodes[c].position + Vector3(0, 0.7, 0), Color(0.55, 0.8, 1.0), 12, 1.6)
+		GameState.bump("water", 1)
 
-func plant_seed(crop_id: String) -> void:
-	var plot := _nearest_plot(2.4)
-	if plot == null:
-		GameState.notify("Berdiri dekat petak cangkulan untuk menanam.", Color(0.9, 0.8, 0.6))
+func _plant(i: int, crop_id: String) -> void:
+	var p = GameState.plots.get(str(i))
+	if p == null or str(p.get("c", "")) != "" or crop_id == "":
 		return
-	var p = GameState.plots.get(str(plot.idx))
-	if p == null or str(p.get("c", "")) != "":
-		GameState.notify("Petak harus kosong & sudah dicangkul.", Color(0.9, 0.8, 0.6))
+	if not GameState.remove_item(Content.seed_id(crop_id), 1):
 		return
-	var crop: Dictionary = Content.CROPS[crop_id]
-	if str(crop["season"]) != GameState.season_key():
-		GameState.notify("%s tidak tumbuh di musim %s." % [crop["name"], Content.SEASONS[GameState.season_idx()]], Color(1, 0.6, 0.5))
-		return
-	var seed := Content.seed_id(crop_id)
-	if not GameState.remove_item(seed, 1):
-		return
-	p["c"] = crop_id
-	p["g"] = 0
-	p["w"] = 0
-	p["r"] = 0
-	GameState.plots[str(plot.idx)] = p
+	_set_plot(i, {"c": crop_id, "g": 0, "w": int(p.get("w", 0)), "r": 0})
+	GameState.bump("plant:" + crop_id, 1)
 	GameState.bump("plant", 1)
-	MultiplayerManager.do_action("plot", {"i": plot.idx, "p": p})
-	refresh_plots()
 
 func harvest_plot(idx: int) -> void:
 	var p = GameState.plots.get(str(idx))
 	if p == null or int(p.get("r", 0)) != 1:
 		return
-	if not GameState.use_energy(2.0):
-		return
 	var cid := str(p["c"])
 	var crop: Dictionary = Content.CROPS[cid]
-	GameState.add_item(cid, 1)
-	GameState.bump("harvest_total", 1)
+	var n := 2 if cid != "padi_abadi" and randf() < 0.18 else 1
+	GameState.add_item(cid, n)
+	pop_item(cid, plot_nodes[idx].position + Vector3(0, 0.3, 0), n)
+	burst(plot_nodes[idx].position + Vector3(0, 0.3, 0), Color(0.5, 0.75, 0.3), 8)
+	GameState.bump("harvest_season", 1)
 	GameState.bump("harvest:" + cid, 1)
-	GameState.notify("Panen %s!" % crop["name"], Content.col(crop["color"]))
+	GameState.bump("harvest_total", 1)
 	var regrow := int(crop["regrow"])
 	if regrow > 0:
-		p["g"] = int(crop["days"]) - regrow
-		p["r"] = 0
-		p["w"] = 0
+		_set_plot(idx, {"c": cid, "g": int(crop["days"]) - regrow, "w": int(p.get("w", 0)), "r": 0})
 	else:
-		p["c"] = ""
-		p["g"] = 0
-		p["w"] = 0
-		p["r"] = 0
-	GameState.plots[str(idx)] = p
-	MultiplayerManager.do_action("plot", {"i": idx, "p": p})
-	refresh_plots()
+		_set_plot(idx, {"c": "", "g": 0, "w": int(p.get("w", 0)), "r": 0})
 
-func harvest_orchard(i: int) -> void:
+func _hit_tree(i: int) -> void:
+	var st: Dictionary = GameState.trees.get(str(i), {"a": 1, "rd": 0, "hp": 3})
+	if int(st.get("a", 1)) == 0:
+		return
+	var tier := int(GameState.tool_tier.get("kapak", 1))
+	var hp := int(st.get("hp", 3)) - tier
+	burst(tree_pos[i] + Vector3(0, 0.9, 0), Color(0.75, 0.55, 0.35), 8)
+	local_player().shake(0.16)
+	if hp <= 0:
+		st = {"a": 0, "rd": GameState.day + 6, "hp": 3}
+		var got := 3 + tier
+		GameState.add_item("kayu", got)
+		pop_item("kayu", tree_pos[i] + Vector3(0, 0.5, 0), got)
+		_set_tree(i, false, true)
+		GameState.bump("chop_total", 1)
+	else:
+		st["hp"] = hp
+		_wobble(tree_nodes[i], 0.05)
+	GameState.trees[str(i)] = st
+	MultiplayerManager.do_action("tree", {"i": i, "s": st})
+
+func _hit_rock(i: int) -> void:
+	var rs: Dictionary = GameState.rocks.get(str(i), {"a": 1, "rd": 0, "hp": 3})
+	if int(rs.get("a", 1)) == 0:
+		return
+	var hp := int(rs.get("hp", 3)) - int(GameState.tool_tier.get("linggis", 1))
+	burst(rock_pos[i] + Vector3(0, 0.6, 0), Color(0.7, 0.68, 0.66), 10)
+	local_player().shake(0.2)
+	if hp > 0:
+		rs["hp"] = hp
+		_wobble(rock_nodes[i], 0.05)
+	else:
+		rs = {"a": 0, "rd": GameState.day + (5 if rock_zone[i] == "surface" else 2), "hp": 3}
+		_set_rock(i, false)
+		_mine_yield(rock_zone[i], rock_pos[i])
+	GameState.rocks[str(i)] = rs
+	MultiplayerManager.do_action("rock", {"i": i, "s": rs})
+
+func _mine_yield(zone: String, pos: Vector3) -> void:
+	var r := randf()
+	var got := {}
+	match zone:
+		"surface":
+			got = {"batu": randi_range(2, 3)}
+			if r < 0.3:
+				got["besi"] = 1
+		"shallow":
+			got = {"besi": 2 if r < 0.4 else 1, "batu": 1}
+			if randf() < 0.14:
+				got["emas"] = 1
+		"deep":
+			got = {"batu": 1}
+			if r < 0.3:
+				got["permata"] = 1
+			elif r < 0.8:
+				got["emas"] = 1
+			else:
+				got["besi"] = 2
+			if randf() < 0.24:
+				got["pecahan"] = 1
+	for k in got:
+		GameState.add_item(k, got[k])
+		pop_item(k, pos + Vector3(0, 0.4, 0), got[k])
+		GameState.counters["mine:" + k] = int(GameState.counters.get("mine:" + k, 0)) + int(got[k])
+	GameState.bump("mine_total", 1)
+
+func _take_forage(i: int) -> void:
+	if not forage_nodes.has(i):
+		return
+	var n: Node3D = forage_nodes[i][0]
+	var id := str(forage_nodes[i][1])
+	forage_nodes.erase(i)
+	GameState.daily["fg_%d" % i] = true
+	GameState.add_item(id, 1)
+	pop_item(id, n.position)
+	n.queue_free()
+	GameState.bump("forage_total", 1)
+
+func _harvest_orchard(i: int) -> void:
 	var fruit := "apel" if i != 1 else "jeruk"
-	var want_season := "autumn" if fruit == "apel" else "summer"
-	var key := "orchard_%d_%d" % [i, GameState.day]
-	if GameState.flags.has(key):
-		GameState.notify("Buah belum matang lagi. Kembali besok.", Color(0.9, 0.9, 0.7))
-		return
-	if GameState.season_key() != want_season:
-		GameState.notify("Buah %s hanya matang di musimnya." % Content.item_name(fruit), Color(0.9, 0.8, 0.6))
-		return
-	if not GameState.use_energy(3.0):
-		return
-	GameState.flags[key] = true
-	var rng := RandomNumberGenerator.new()
-	rng.seed = GameState.world_seed + GameState.day * 7 + i * 13
-	var got := 1 + (1 if rng.randf() < 0.35 else 0)
+	GameState.daily["orch_%d" % i] = true
+	orchard[i].get_node("Buah").visible = false
+	_wobble(orchard[i], 0.05)
+	var got := randi_range(2, 3)
 	GameState.add_item(fruit, got)
-	GameState.notify("Memetik %s x%d!" % [Content.item_name(fruit), got], Content.item_color(fruit))
+	pop_item(fruit, orchard[i].position + Vector3(0, 1.8, 0), got)
+
+func use_selected() -> void:
+	var sel := GameState.selected_item()
+	var en := Content.item_energy(sel)
+	var lp := local_player()
+	if en > 0 and GameState.has_item(sel) and lp and lp.busy <= 0.0:
+		GameState.remove_item(sel, 1)
+		lp.busy = 0.9
+		lp.rig.act("eat")
+		GameState.heal_energy(en)
+		GameState.notify("%s: +%d energi" % [Content.item_name(sel), en], Color(0.7, 1, 0.7))
 
 # ===========================================================================
-# Dialog NPC
+# Memancing
+# ===========================================================================
+func start_fishing(pos: Vector3) -> void:
+	var lp := local_player()
+	if not GameState.use_energy(_tool_energy("pancing")):
+		return
+	lp.frozen = true
+	lp.face_to(pos)
+	lp.rig.act("cast")
+	fishing = {"state": "cast", "t": 0.55, "pos": pos, "sea": pos.z > 96.0}
+
+func _pick_fish(sea: bool) -> String:
+	var pool: Array = []
+	for id in Content.FISH:
+		var f: Dictionary = Content.FISH[id]
+		if (f["where"] == "laut") == sea and (f["season"] == "" or f["season"] == GameState.season_key()):
+			for i in [0, 10, 5, 1][int(f["rare"])] + (1 if int(f["rare"]) == 3 and GameState.hour >= 18.0 else 0):
+				pool.append(id)
+	return pool[randi() % pool.size()]
+
+func _update_fishing(delta: float) -> void:
+	if fishing.is_empty():
+		return
+	var lp := local_player()
+	if lp == null:
+		return
+	fishing["t"] = float(fishing["t"]) - delta
+	var pos: Vector3 = fishing["pos"]
+	match str(fishing["state"]):
+		"cast":
+			if fishing["t"] <= 0.0:
+				lp.rig.fishing = true
+				bobber.visible = true
+				line_mesh.visible = true
+				burst(pos, Color(0.8, 0.93, 1.0), 8, 1.8)
+				fishing["state"] = "wait"
+				fishing["t"] = randf_range(1.6, 4.6)
+				ui.fish_prompt("Tunggu sampai pelampung tenggelam...")
+		"wait":
+			bobber.position = pos + Vector3(0, sin(Time.get_ticks_msec() * 0.003) * 0.05, 0)
+			if fishing["t"] <= 0.0:
+				fishing["state"] = "bite"
+				fishing["t"] = 1.5
+				burst(pos, Color(0.85, 0.95, 1.0), 12, 2.4)
+				ui.fish_prompt("Ada yang menarik! Ketuk!", true)
+				Input.vibrate_handheld(60)
+		"bite":
+			bobber.position = pos + Vector3(0, -0.16 + sin(Time.get_ticks_msec() * 0.03) * 0.06, 0)
+			if fishing["t"] <= 0.0:
+				stop_fishing("Ikannya lepas. Coba lagi!")
+		"reel":
+			bobber.position = pos + Vector3(sin(Time.get_ticks_msec() * 0.008) * 0.4, -0.08, cos(Time.get_ticks_msec() * 0.006) * 0.3)
+	if line_mesh.visible:
+		var a := lp.rig.tool_tip()
+		var b := bobber.position + Vector3(0, 0.08, 0)
+		if a.distance_to(b) > 0.1:
+			line_mesh.global_position = (a + b) * 0.5
+			line_mesh.look_at(b, Vector3.UP)
+			line_mesh.scale = Vector3(1, 1, a.distance_to(b))
+
+## Ketukan pemain saat memancing
+func fish_tap() -> void:
+	match str(fishing.get("state", "")):
+		"wait":
+			stop_fishing("Terlalu cepat. Tunggu pelampungnya tenggelam.")
+		"bite":
+			var id := _pick_fish(bool(fishing["sea"]))
+			fishing["state"] = "reel"
+			fishing["fish"] = id
+			ui.start_reel(int(Content.FISH[id]["rare"]))
+
+func reel_done(ok: bool) -> void:
+	if fishing.is_empty():
+		return
+	if not ok:
+		stop_fishing("Ikannya lolos!")
+		return
+	var id := str(fishing["fish"])
+	var pos: Vector3 = fishing["pos"]
+	var isnew := not GameState.flags.has("fk_" + id)
+	GameState.flags["fk_" + id] = true
+	GameState.add_item(id, 1)
+	pop_item(id, pos + Vector3(0, 0.2, 0))
+	burst(pos, Color(0.85, 0.95, 1.0), 16, 3.0)
+	stop_fishing("")
+	local_player().rig.act("cheer")
+	GameState.notify(("Jenis baru! " if isnew else "Dapat ") + Content.item_name(id), Color(0.7, 0.95, 1.0))
+	GameState.bump("fish:" + id, 1)
+	GameState.bump("fish_total", 1)
+
+func stop_fishing(msg: String) -> void:
+	fishing = {}
+	bobber.visible = false
+	line_mesh.visible = false
+	var lp := local_player()
+	if lp:
+		lp.frozen = false
+		lp.rig.fishing = false
+	ui.end_fishing()
+	if msg != "":
+		GameState.notify(msg, Color(1, 0.9, 0.75))
+
+# ===========================================================================
+# Dialog warga
 # ===========================================================================
 func talk_to_npc(id: String) -> void:
 	var def: Dictionary = Content.NPCS[id]
-	var name: String = def["name"]
 	var lines: Array = []
 	var first := not GameState.flags.has("talk_" + id)
-	GameState.flags["talk_" + id] = true
+	_talk_id = id
+	npcs[id].talking = true
+	npcs[id].rig.act("talk")
+	var lp := local_player()
+	lp.face_to(npcs[id].global_position)
 	if first:
-		GameState.bump("meet", 1)
-		lines.append({"who": name, "text": def["intro"]})
-	GameState.check_quests()
-
-	# hadiah
-	var sel := GameState.selected_item()
-	if sel != "" and not Content.TOOLS.has(sel) and not sel.begins_with("benih_") and sel != "ayam":
-		var taste := Content.is_gift_like(id, sel)
-		if taste >= 0 and GameState.has_item(sel):
-			var liked := taste == 3
-			GameState.give_gift(id, sel)
-			var thanks := "Terima kasih! Aku suka ini." if liked else "Makasih, ya..." if taste == 1 else "Eh... ini bukan seleraku, tapi makasih."
-			lines.append({"who": name, "text": thanks})
-			_show_npc_lines(id, lines, def)
-			return
-
-	# event hati tertunda
+		lines.append([id, def["intro"]])
+	if not GameState.daily.has("chat_" + id):
+		GameState.daily["chat_" + id] = true
+		GameState.add_friend(id, 15)
+	var tale := GameState.on_talk(id)
+	lines.append_array(tale)
 	if GameState.pending_heart_event == id:
 		GameState.pending_heart_event = ""
 		var evs: Dictionary = Content.HEART_EVENTS.get(id, {})
-		var max_th := 0
-		for th2 in evs.keys():
-			if GameState.friendship(id) >= int(th2):
-				max_th = maxf(max_th, float(th2))
-		if max_th > 0:
-			for line in evs[int(max_th)]:
-				lines.append({"who": name, "text": line})
-
-	# pasangan
-	if GameState.spouse == id:
-		var day_key := "spouse_gift_%d" % GameState.day
-		if not GameState.flags.has(day_key) and GameState.hour > 8.0:
-			GameState.flags[day_key] = true
-			var gifts := ["sup", "kue", "ramuan"]
-			var g: String = gifts[abs(hash(str(GameState.day))) % gifts.size()]
-			GameState.add_item(g, 1)
-			lines.append({"who": name, "text": "Selamat pagi, sayang. Kuberi %s untukmu." % Content.item_name(g)})
-
+		var best := 0
+		for th in evs:
+			if GameState.friendship(id) >= int(th):
+				best = maxi(best, int(th))
+		if best > 0:
+			lines.append(["", evs[best][0]])
+			lines.append([id, str(evs[best][1]).trim_prefix("\"").trim_suffix("\"")])
+	if GameState.spouse == id and not GameState.daily.has("sayang"):
+		GameState.daily["sayang"] = true
+		var g: String = ["sup", "kue", "ramuan", "sup_ikan"][GameState.day % 4]
+		GameState.add_item(g, 1)
+		lines.append([id, "Sebelum berangkat, bawa ini dulu. %s, masih hangat." % Content.item_name(g)])
 	if lines.is_empty():
-		# pilih dialog dasar
-		var season_key := GameState.season_key()
-		var chat: Dictionary = def.get("chat", {})
-		var pool: Array = chat.get(season_key, [])
-		var heart_lines: Dictionary = def.get("heart", {})
-		var best := ""
-		var best_h := -1
-		for th3 in heart_lines:
-			var hh := int(th3)
-			if GameState.friendship(id) >= hh and hh > best_h:
-				best_h = hh
-				best = str(heart_lines[th3])
-		if best != "" and GameState.day % 2 == 0:
-			lines.append({"who": name, "text": best})
-		elif not pool.is_empty():
-			lines.append({"who": name, "text": pool[GameState.day % pool.size()]})
-		else:
-			lines.append({"who": name, "text": "Hari yang indah, ya?"})
+		var pool: Array = (def["chat"].get(GameState.season_key(), []) as Array).duplicate()
+		var bh := -1
+		var hl := ""
+		for th in def["heart"]:
+			if GameState.friendship(id) >= int(th) and int(th) > bh:
+				bh = int(th)
+				hl = str(def["heart"][th])
+		if hl != "":
+			pool.append(hl)
+		if GameState.weather_kind() == "rain":
+			pool.append("Hujan begini, tanamanmu pasti senang. Tidak perlu disiram hari ini.")
+		var n := int(GameState.counters.get("chat_n_" + id, 0))
+		GameState.counters["chat_n_" + id] = n + 1
+		lines.append([id, pool[n % pool.size()]])
+	ui.show_dialogue(lines, npc_choices(id))
 
-	_show_npc_lines(id, lines, def)
-
-func _show_npc_lines(id: String, lines: Array, def: Dictionary) -> void:
-	var choices: Array = []
-	# lamaran
-	if bool(def["romance"]) and GameState.spouse == "" and GameState.hearts(id) >= 10 and GameState.has_item("cincin"):
-		choices.append({"text": "💍 Lamar %s dengan cincin" % def["name"], "cmd": "marry:" + id})
-	# toko rina
+func npc_choices(id: String) -> Array:
+	var def: Dictionary = Content.NPCS[id]
+	var out: Array = []
+	for q in GameState.deliverable(id):
+		var p := GameState.quest_progress(q)
+		var ok := int(p[0]) >= int(p[1])
+		out.append({"text": "Serahkan: %s (%s)" % [q["title"], need_text(q["target"])], "cmd": "deliver:" + str(q["id"]), "off": not ok, "hot": ok})
 	if id == "rina":
-		choices.append({"text": "Buka toko", "cmd": "shop"})
-	# upgrade alat arif
+		out.append({"text": "Buka toko", "cmd": "shop"})
+	if id == "yanto" and GameState.quests_done.has("d04"):
+		out.append({"text": "Beli sapi (2500g) · punya %d/6" % GameState.cows, "cmd": "cow", "off": GameState.money < 2500 or GameState.cows >= 6})
 	if id == "arif":
-		for tool_id in ["kapak", "linggis"]:
-			if GameState.has_item(tool_id):
-				var tier := int(GameState.tool_tier.get(tool_id, 1))
-				if tier < 3:
-					var cost := _upgrade_cost(tool_id, tier + 1)
-					choices.append({"text": "Upgrade %s → lv%d (%s)" % [Content.TOOLS[tool_id]["name"], tier + 1, _cost_str(cost)], "cmd": "up:%s:%d" % [tool_id, tier + 1]})
-	choices.append({"text": "Tutup", "cmd": "close"})
-	ui.show_dialogue(lines, choices)
+		out.append({"text": "Tingkatkan alat", "cmd": "tools"})
+	if bool(def["romance"]) and GameState.spouse == "" and GameState.hearts(id) >= 10 and GameState.has_item("cincin"):
+		out.append({"text": "Lamar %s dengan cincin" % def["name"], "cmd": "marry:" + id, "hot": true})
+	var sel := GameState.selected_item()
+	if sel != "" and GameState.has_item(sel) and not Content.TOOLS.has(sel) and not sel.begins_with("benih_") and not sel in ["ayam", "cincin", "pecahan"]:
+		var given: bool = GameState.daily.has("gift_" + id)
+		out.append({"text": "Beri hadiah: %s" % Content.item_name(sel) if not given else "Sudah memberi hadiah hari ini", "cmd": "gift:%s:%s" % [id, sel], "off": given})
+	out.append({"text": "Sampai nanti", "cmd": "close"})
+	return out
 
-func _upgrade_cost(tool_id: String, tier: int) -> Dictionary:
-	if tier == 2:
-		return {"money": 500, "besi": 5}
-	return {"money": 1500, "emas": 5, "permata": 1}
+func need_text(d: Dictionary) -> String:
+	var parts := []
+	for k in d:
+		parts.append("%s %d/%d" % [Content.item_name(str(k)), mini(GameState.count_item(str(k)), int(d[k])), int(d[k])])
+	return ", ".join(parts)
+
+func dialogue_closed() -> void:
+	if _talk_id != "" and npcs.has(_talk_id):
+		npcs[_talk_id].talking = false
+	_talk_id = ""
+
+func _upgrade_cost(tier: int) -> Dictionary:
+	return {"money": 500, "besi": 5} if tier == 2 else {"money": 2500, "emas": 5, "permata": 1}
 
 func _cost_str(cost: Dictionary) -> String:
 	var parts := []
-	if int(cost.get("money", 0)) > 0:
-		parts.append("%dg" % int(cost["money"]))
 	for k in cost:
-		if k != "money":
-			parts.append("%s x%d" % [Content.item_name(str(k)), int(cost[k])])
+		parts.append("%dg" % int(cost[k]) if k == "money" else "%s x%d" % [Content.item_name(str(k)), int(cost[k])])
 	return ", ".join(parts)
 
+func _can_pay(cost: Dictionary) -> bool:
+	for k in cost:
+		if (GameState.money if k == "money" else GameState.count_item(str(k))) < int(cost[k]):
+			return false
+	return true
+
+func _pay(cost: Dictionary) -> bool:
+	if not _can_pay(cost):
+		GameState.notify("Masih kurang: %s" % _cost_str(cost), Color(1, 0.65, 0.5))
+		return false
+	for k in cost:
+		if k == "money":
+			GameState.spend_money(int(cost[k]))
+		else:
+			GameState.remove_item(str(k), int(cost[k]))
+	return true
+
+func _tool_menu() -> void:
+	var ch: Array = []
+	for t in ["cangkul", "kaleng", "kapak", "linggis"]:
+		var tier := int(GameState.tool_tier.get(t, 1))
+		if GameState.has_item(t) and tier < 3:
+			var cost := _upgrade_cost(tier + 1)
+			ch.append({"text": "%s ke level %d (%s)" % [Content.TOOLS[t]["name"], tier + 1, _cost_str(cost)], "cmd": "up:%s:%d" % [t, tier + 1], "off": not _can_pay(cost)})
+	ch.append({"text": "Tidak jadi", "cmd": "close"})
+	ui.show_dialogue([["arif", "Level 2 bekerja lebih cepat. Cangkul dan penyiram langsung tiga petak, dan level 3 sembilan petak."]], ch)
+
 # ===========================================================================
-# Menu interaksi
+# Menu tempat
 # ===========================================================================
 func open_bin_menu() -> void:
-	var total := _sellable_total()
-	if total <= 0:
-		ui.show_dialogue([{"who": "Kotak Panen", "text": "Belum ada hasil yang bisa dijual."}], [{"text": "Tutup", "cmd": "close"}])
-		return
-	ui.show_dialogue([
-		{"who": "Kotak Panen", "text": "Jual semua hasil panen sekarang? Perkiraan +%dg." % total}
-	], [
-		{"text": "Jual semua (+%dg)" % total, "cmd": "sell"},
-		{"text": "Batal", "cmd": "close"},
-	])
-
-func _sellable_total() -> int:
-	var total := 0
-	for id in GameState.inventory:
-		var sid := str(id)
-		if Content.TOOLS.has(sid) or sid == "cincin" or sid == "ayam" or sid.begins_with("benih_"):
-			continue
-		total += Content.sell_price(sid) * int(GameState.inventory[sid])
-	return total
-
-func do_sell() -> void:
-	var total := 0
-	var count := 0
-	var ids: Array = GameState.inventory.keys()
-	for id in ids:
-		var sid := str(id)
-		if Content.TOOLS.has(sid) or sid == "cincin" or sid == "ayam" or sid.begins_with("benih_"):
-			continue
-		var n := int(GameState.inventory[sid])
-		var price := Content.sell_price(sid)
-		if price <= 0:
-			continue
-		total += price * n
-		count += n
-		GameState.bump("ship:" + sid, n)
-		GameState.remove_item(sid, n)
-	if total > 0:
-		GameState.add_money(total)
-		GameState.bump("ship_total", count)
-		GameState.notify("Terjual %d barang +%dg!" % [count, total], Color(1, 0.9, 0.4))
+	ui.toggle_panel("sell")
 
 func open_house_menu() -> void:
-	var lines: Array = [
-		{"who": "Rumah", "text": "Rumahmu saat ini level %d. Ada yang bisa kubantu?" % GameState.house_level}
-	]
-	var choices: Array = []
-	if GameState.hour >= 17.0:
-		choices.append({"text": "Tidur (akhiri hari)", "cmd": "sleep"})
-	else:
-		choices.append({"text": "Tidur (baru bisa setelah jam17)", "cmd": "sleep_too_early"})
+	var ch: Array = []
+	var tired := GameState.energy < 15.0
+	ch.append({"text": "Tidur sampai pagi" if GameState.hour >= 17.0 or tired else "Tidur (mulai jam 17)", "cmd": "sleep", "off": GameState.hour < 17.0 and not tired})
+	if GameState.flags.has("dapur"):
+		ch.append({"text": "Dapur & Kerajinan", "cmd": "craft"})
 	if GameState.house_level < 3:
 		var cost := _house_cost(GameState.house_level + 1)
-		choices.append({"text": "Upgrade rumah → lv%d (%s)" % [GameState.house_level + 1, _cost_str(cost)], "cmd": "house_up"})
-	choices.append({"text": "Simpan game", "cmd": "save"})
-	choices.append({"text": "Tutup", "cmd": "close"})
-	ui.show_dialogue(lines, choices)
+		ch.append({"text": "Perbesar rumah ke level %d (%s)" % [GameState.house_level + 1, _cost_str(cost)], "cmd": "house_up", "off": not _can_pay(cost)})
+	if MultiplayerManager.mode == "offline":
+		ch.append({"text": "Simpan game", "cmd": "save"})
+	ch.append({"text": "Tutup", "cmd": "close"})
+	ui.show_dialogue([["Rumah", "Rumahmu level %d. Lantainya masih berderit di papan ketiga." % GameState.house_level]], ch)
 
 func _house_cost(lvl: int) -> Dictionary:
 	match lvl:
-		1:
-			return {"money": 2000, "kayu": 20}
-		2:
-			return {"money": 5000, "kayu": 50, "besi": 5}
-		_:
-			return {"money": 10000, "kayu": 100, "emas": 5}
+		1: return {"money": 3000, "kayu": 40}
+		2: return {"money": 9000, "kayu": 80, "batu": 40, "besi": 10}
+	return {"money": 25000, "kayu": 150, "batu": 80, "emas": 10}
 
 func open_coop_menu() -> void:
-	var lines: Array = [
-		{"who": "Kandang", "text": "Ayam: %d. %s" % [GameState.chickens, "Sudah diberi pakan hari ini." if GameState.chickens_fed else "Belum diberi pakan hari ini."]}
-	]
-	var choices: Array = []
-	if not GameState.chickens_fed and GameState.chickens > 0:
-		choices.append({"text": "Beri pakan (10g) → telur besok", "cmd": "feed"})
-	choices.append({"text": "Tutup", "cmd": "close"})
-	ui.show_dialogue(lines, choices)
+	_animal_menu("Kandang Ayam", "Ayam", GameState.chickens, GameState.chickens_fed, "feed", "Belum ada ayam. Rina menjualnya di toko.")
+
+func open_barn_menu() -> void:
+	_animal_menu("Kandang Sapi", "Sapi", GameState.cows, GameState.cows_fed, "feedc", "Belum ada sapi. Tanya Yanto kalau sudah akrab.")
+
+func _animal_menu(title: String, kind: String, n: int, fed: bool, cmd: String, none: String) -> void:
+	if n == 0:
+		ui.show_dialogue([[title, none]], [{"text": "Tutup", "cmd": "close"}])
+		return
+	ui.show_dialogue([[title, "%s: %d. %s" % [kind, n, "Semua sudah kenyang." if fed else "Mereka menatapmu penuh harap."]]], [
+		{"text": "Sudah diberi pakan" if fed else "Beri 1 Pakan (punya %d)" % GameState.count_item("pakan"), "cmd": cmd, "off": fed or not GameState.has_item("pakan")},
+		{"text": "Tutup", "cmd": "close"}])
 
 func use_kuil() -> void:
-	if not bool(GameState.wflags.get("kuil", false)):
-		ui.show_dialogue([{"who": "Kuil", "text": "Kuil ini diam membeku. Butuh persembahan mineral untuk mengaktifkannya (misi Bab5)."}], [{"text": "Tutup", "cmd": "close"}])
-		return
-	if bool(GameState.bundles.get("b_sunga", false)):
-		ui.show_dialogue([{"who": "Kuil", "text": "Persembahanmu diterima. Sungai kini tenang dan memberkati kebunmu."}], [{"text": "Terima kasih", "cmd": "close"}])
-		return
-	if GameState.can_deliver_bundle("b_sunga"):
-		ui.show_dialogue([{"who": "Kuil", "text": "Letakkan persembahan bunga di altar."}], [
-			{"text": "Persembahkan (2 Marigold + 2 Mawar)", "cmd": "deliver_sunga"},
-			{"text": "Batal", "cmd": "close"},
-		])
+	if not GameState.wflags.has("kuil"):
+		ui.show_dialogue([["Kuil", "Batu-batu ini dingin. Ada lekukan kosong di altar, seperti menunggu sesuatu."]], [{"text": "Tutup", "cmd": "close"}])
+	elif bool(GameState.bundles.get("b_sunga", false)):
+		ui.show_dialogue([["Kuil", "Kristalnya berdenyut pelan. Tanamanmu tumbuh lebih cepat berkat sungai."]], [{"text": "Menunduk", "cmd": "close"}])
 	else:
-		ui.show_dialogue([{"who": "Kuil", "text": "Persembahan yang diterima:2 Marigold dan2 Mawar."}], [{"text": "Tutup", "cmd": "close"}])
+		ui.show_dialogue([["Kuil", "Altar menunggu 2 Marigold dan 2 Mawar."]], [
+			{"text": "Persembahkan bunga", "cmd": "deliver_sunga", "off": not GameState.can_deliver_bundle("b_sunga")},
+			{"text": "Tutup", "cmd": "close"}])
 
 func use_festival() -> void:
 	var fs := GameState.current_festivals()
 	if fs.is_empty():
 		return
 	var f: Dictionary = fs[0]
-	var fkey := "fdone_%s_%d" % [f["id"], GameState.year()]
-	if GameState.flags.has(fkey):
-		ui.show_dialogue([{"who": f["name"], "text": "Sudah merayakan tahun ini. Sampai tahun depan!"}], [{"text": "Tutup", "cmd": "close"}])
+	if GameState.flags.has("fdone_%s_%d_%d" % [f["id"], GameState.year(), GameState.season_idx()]):
+		ui.show_dialogue([[f["name"], "Kamu sudah ikut merayakan. Musiknya masih terdengar."]], [{"text": "Tutup", "cmd": "close"}])
 		return
-	var lines: Array = [
-		{"who": "🎉 " + str(f["name"]), "text": str(f["desc"])},
-		{"who": "Warga", "text": "Hidup Desa Sungai Emas! Ayo ikut merayakan!"}
-	]
-	var choices: Array = []
+	var ch: Array = []
 	if str(f["id"]) == "f_lomba":
-		choices.append({"text": "Ikut lomba panen! (butuh150 total panen untuk menang)", "cmd": "fest:" + str(f["id"]) + ":win"})
-		choices.append({"text": "Ikut bersenang-senang saja", "cmd": "fest:" + str(f["id"]) + ":fun"})
-	else:
-		choices.append({"text": "Ikut merayakan!", "cmd": "fest:" + str(f["id"]) + ":fun"})
-	choices.append({"text": "Nanti saja", "cmd": "close"})
-	ui.show_dialogue(lines, choices)
+		ch.append({"text": "Ikut lomba panen (panen musim ini: %d, butuh 25)" % int(GameState.counters.get("harvest_season", 0)), "cmd": "fest:f_lomba:win"})
+	ch.append({"text": "Ikut merayakan", "cmd": "fest:%s:fun" % f["id"]})
+	ch.append({"text": "Nanti saja", "cmd": "close"})
+	ui.show_dialogue([[f["name"], str(f["desc"])]], ch)
 
 # ===========================================================================
-# Perintah (dipanggil DialogueUI)
+# Perintah dari dialog
 # ===========================================================================
 func handle_cmd(cmd: String) -> void:
-	var parts := cmd.split(":")
-	match parts[0]:
-		"close":
-			ui.close_dialogue()
-		"shop":
-			ui.close_dialogue()
-			ui.toggle_panel("shop")
-		"sell":
-			do_sell()
-			ui.close_dialogue()
-		"sleep":
-			ui.close_dialogue()
-			request_sleep()
-		"sleep_too_early":
-			ui.show_dialogue([{"who": "Rumah", "text": "Masih terlalu pagi untuk tidur. Selesaikan pekerjaanmu dulu (jam17 ke atas)."}], [{"text": "Tutup", "cmd": "close"}])
+	var a := cmd.split(":")
+	ui.close_dialogue()
+	match a[0]:
+		"shop": ui.toggle_panel("shop")
+		"craft": ui.toggle_panel("craft")
+		"tools": _tool_menu()
+		"sleep": request_sleep()
 		"save":
-			if MultiplayerManager.mode == "offline":
-				GameState.save_game()
-				GameState.notify("Game tersimpan!", Color(0.6, 1, 0.6))
-			else:
-				GameState.notify("Menyimpan hanya bisa di mode single player.", Color(1, 0.7, 0.5))
-			ui.close_dialogue()
+			GameState.notify("Game tersimpan." if GameState.save_game() else "Gagal menyimpan. Cek ruang penyimpanan HP.", Color(0.7, 1, 0.7))
+		"deliver":
+			var q := Story.def(a[1])
+			var say := GameState.deliver_quest(a[1])
+			npcs[q["to"]].rig.act("cheer")
+			local_player().rig.act("give")
+			if not say.is_empty():
+				_talk_id = str(q["to"])
+				npcs[_talk_id].talking = true
+				ui.show_dialogue(say, [])
+		"gift":
+			if GameState.give_gift(a[1], a[2]):
+				var taste := Content.is_gift_like(a[1], a[2])
+				local_player().rig.act("give")
+				npcs[a[1]].rig.act("cheer" if taste == 2 else "talk")
+				burst(npcs[a[1]].global_position + Vector3(0, 1.9, 0), Color(1, 0.5, 0.65), 6 + taste * 5, 1.6)
+				ui.show_dialogue([[a[1], ["Oh... ini. Terima kasih, ya. Kusimpan... di suatu tempat.", "Untukku? Terima kasih. Baik sekali.", "Kok kamu tahu aku suka ini? Terima kasih banyak!"][taste]]], [])
+		"cow":
+			if GameState.cows < 6 and GameState.spend_money(2500):
+				GameState.cows += 1
+				MultiplayerManager.do_action("cows", {"v": GameState.cows})
+				GameState.notify("Seekor sapi baru menunggu di kandang timur!", Color(1, 0.95, 0.8))
+				GameState.check_quests()
+		"feed", "feedc":
+			if GameState.remove_item("pakan", 1):
+				if a[0] == "feed":
+					GameState.chickens_fed = true
+					MultiplayerManager.do_action("fed", {"v": 1})
+				else:
+					GameState.cows_fed = true
+					MultiplayerManager.do_action("cfed", {"v": 1})
+				GameState.notify("Semua kenyang. Hasilnya besok pagi.", Color(1, 0.92, 0.65))
 		"house_up":
-			_do_house_up()
-		"feed":
-			if GameState.spend_money(10):
-				MultiplayerManager.do_action("fed", {"v": 1})
-				GameState.chickens_fed = true
-				GameState.notify("Ayam diberi pakan! Besok telur menanti.", Color(1, 0.9, 0.6))
-			ui.close_dialogue()
-		"marry":
-			if parts.size() > 1:
-				var nid := parts[1]
-				ui.close_dialogue()
-				GameState.marry(nid)
-				ui.show_dialogue([
-					{"who": Content.NPCS[nid]["name"], "text": "Ya... seribu kali ya!"},
-					{"who": "Desa", "text": "Selamat menikah! %s kini tinggal bersamamu." % Content.NPCS[nid]["name"]}
-				], [{"text": "Bahagia!", "cmd": "close"}])
+			var next := GameState.house_level + 1
+			if next <= 3 and _pay(_house_cost(next)):
+				GameState.house_level = next
+				MultiplayerManager.do_action("house", {"v": next})
+				_rebuild_house()
+				GameState.check_quests()
+				GameState.notify("Rumahmu sekarang level %d!" % next, Color(0.7, 1, 0.7))
 		"up":
-			if parts.size() > 2:
-				_do_upgrade(parts[1], int(parts[2]))
+			var tier := int(a[2])
+			if int(GameState.tool_tier.get(a[1], 1)) == tier - 1 and _pay(_upgrade_cost(tier)):
+				GameState.tool_tier[a[1]] = tier
+				if a[1] == "kapak":
+					GameState.flags["axe_t2"] = true
+				elif a[1] == "linggis":
+					GameState.flags["pick_t2"] = true
+				GameState.notify("%s naik ke level %d!" % [Content.TOOLS[a[1]]["name"], tier], Color(0.7, 0.95, 1))
+				GameState.check_quests()
+		"marry":
+			GameState.marry(a[1])
+			npcs[a[1]].rig.act("cheer")
+			burst(npcs[a[1]].global_position + Vector3(0, 2.0, 0), Color(1, 0.5, 0.65), 30, 3.0)
+			ui.show_dialogue([[a[1], "Iya. Iya! Aku sudah latihan menjawab ini, tapi tetap saja gemetar."], ["", "Lonceng balai desa berbunyi. Mulai besok, rumah di tenggara punya dua cangkir di meja."]], [])
 		"deliver_sunga":
 			if GameState.deliver_bundle("b_sunga"):
-				ui.show_dialogue([{"who": "Kuil", "text": "Persembahan diterima. Sungai memberkati kebunmu — tanaman tumbuh lebih cepat!"}], [{"text": "Terima kasih", "cmd": "close"}])
-			else:
-				ui.close_dialogue()
+				burst(at(-94, -34, 2.5), Color(0.5, 1.0, 0.9), 30, 4.0)
 		"fest":
-			if parts.size() > 2:
-				_do_festival(parts[1], parts[2])
-
-func _do_house_up() -> void:
-	var next := GameState.house_level + 1
-	var cost := _house_cost(next)
-	for k in cost:
-		if k == "money":
-			if GameState.money < int(cost[k]):
-				GameState.notify("Uang tidak cukup untuk upgrade rumah.", Color(1, 0.5, 0.4))
-				ui.close_dialogue()
-				return
-		else:
-			if not GameState.has_item(str(k), int(cost[k])):
-				GameState.notify("Bahan kurang: butuh %s" % _cost_str(cost), Color(1, 0.6, 0.5))
-				ui.close_dialogue()
-				return
-	for k in cost:
-		if k == "money":
-			GameState.spend_money(int(cost[k]))
-		else:
-			GameState.remove_item(str(k), int(cost[k]))
-	MultiplayerManager.do_action("house", {"v": next})
-	GameState.house_level = next
-	_rebuild_house()
-	GameState.notify("Rumah upgrade ke level %d!" % next, Color(0.7, 1, 0.7))
-	ui.close_dialogue()
-
-func _do_upgrade(tool_id: String, tier: int) -> void:
-	if int(GameState.tool_tier.get(tool_id, 1)) >= tier:
-		return
-	var cost := _upgrade_cost(tool_id, tier)
-	for k in cost:
-		if k == "money":
-			if GameState.money < int(cost[k]):
-				GameState.notify("Uang tidak cukup.", Color(1, 0.5, 0.4))
-				ui.close_dialogue()
-				return
-		else:
-			if not GameState.has_item(str(k), int(cost[k])):
-				GameState.notify("Bahan kurang: %s" % _cost_str(cost), Color(1, 0.6, 0.5))
-				ui.close_dialogue()
-				return
-	for k in cost:
-		if k == "money":
-			GameState.spend_money(int(cost[k]))
-		else:
-			GameState.remove_item(str(k), int(cost[k]))
-	GameState.tool_tier[tool_id] = tier
-	if tool_id == "kapak" and tier == 2:
-		GameState.flags["axe_t2"] = true
-	GameState.check_quests()
-	GameState.notify("%s naik ke level %d! Lebih hemat energi & kuat." % [Content.TOOLS[tool_id]["name"], tier], Color(0.7, 0.95, 1))
-	ui.close_dialogue()
+			_do_festival(a[1], a[2])
 
 func _do_festival(fid: String, mode: String) -> void:
-	var f: Dictionary = {}
-	for ff in Content.FESTIVALS:
-		if str(ff["id"]) == fid:
-			f = ff
-	if f.is_empty():
-		return
-	var fkey := "fdone_%s_%d" % [fid, GameState.year()]
-	if GameState.flags.has(fkey):
-		ui.close_dialogue()
-		return
-	GameState.flags[fkey] = true
-	var reward := int(f.get("rm", 0))
-	if mode == "win":
-		if int(GameState.counters.get("harvest_total", 0)) >= 150:
-			reward += 3000
-			GameState.flags["menang_lomba"] = true
-			GameState.notify("🏆 Kamu MENANG lomba panen!", Color(1, 0.9, 0.3))
-		else:
-			reward += 500
-			GameState.notify("Kamu ikut lomba... belum cukup panen, tapi tetap seru!", Color(1, 0.8, 0.5))
-		GameState.check_quests()
-	if reward > 0:
-		GameState.add_money(reward)
-	if f.has("ri"):
+	for f in Content.FESTIVALS:
+		if str(f["id"]) != fid:
+			continue
+		var key := "fdone_%s_%d_%d" % [fid, GameState.year(), GameState.season_idx()]
+		if GameState.flags.has(key):
+			return
+		GameState.flags[key] = true
+		var reward := int(f["rm"])
+		var text := "Kamu menari, makan, dan tertawa sampai kakimu pegal."
+		if mode == "win":
+			if int(GameState.counters.get("harvest_season", 0)) >= 25:
+				reward += 3000
+				GameState.flags["menang_lomba"] = true
+				text = "Juri mengangkat labumu tinggi-tinggi. Juara satu!"
+			else:
+				reward += 500
+				text = "Juara tiga. Hasil panenmu belum cukup banyak, tapi semua orang bertepuk tangan paling keras untukmu."
+		if reward > 0:
+			GameState.add_money(reward)
 		for k in f["ri"]:
 			GameState.add_item(str(k), int(f["ri"][k]))
-	for id in Content.NPCS:
-		GameState.add_friend(str(id), 12)
-	ui.show_dialogue([
-		{"who": "🎉 " + str(f["name"]), "text": "Perayaan selesai! Semua warga senang. +%dg" % reward}
-	], [{"text": "Sampai jumpa!", "cmd": "close"}])
+		for id in Content.NPCS:
+			GameState.add_friend(str(id), 20)
+		local_player().rig.act("cheer")
+		GameState.check_quests()
+		ui.show_dialogue([[f["name"], text + (" +%dg" % reward if reward > 0 else "")]], [])
 
+# ===========================================================================
+# Tidur & hari baru
+# ===========================================================================
 func request_sleep() -> void:
 	if MultiplayerManager.mode == "client":
 		MultiplayerManager.request_sleep()
-		return
-	host_sleep()
+	else:
+		host_sleep()
 
 func host_sleep(reason: String = "") -> void:
+	if _sleeping:
+		return
+	_sleeping = true
+	action_held = false
+	if not fishing.is_empty():
+		stop_fishing("")
+	if ui and DisplayServer.get_name() != "headless":
+		await ui.fade_night(reason)
+	GameState.advance_day_from_host()
+	var lp := local_player()
+	if lp:
+		lp.global_position = at(62, 67.6, 0.15)
+		lp.visual.rotation.y = 0.0
+		lp.cam_yaw = 0.6
 	if MultiplayerManager.mode == "offline":
 		GameState.save_game()
-	if reason != "":
-		GameState.notify(reason, Color(1, 0.6, 0.5))
-	GameState.advance_day_from_host()
-	if MultiplayerManager.mode == "host":
+	elif MultiplayerManager.mode == "host":
 		MultiplayerManager.broadcast_day()
+	_sleeping = false
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED and MultiplayerManager.mode == "offline" and is_inside_tree():
+		GameState.save_game()   # aman kalau aplikasi ditutup dari daftar aplikasi
 
 func _exit_tree() -> void:
 	if MultiplayerManager.world == self:
@@ -1789,72 +2056,34 @@ func apply_action(kind: String, payload: Dictionary) -> void:
 	match kind:
 		"plot":
 			var i := int(payload.get("i", -1))
-			if i >= 0:
+			if i >= 0 and i < plot_nodes.size():
 				GameState.plots[str(i)] = payload.get("p", {})
-				if i < plot_nodes.size():
-					plot_nodes[i].refresh()
+				plot_nodes[i].refresh()
+				_refresh_soil()
 		"tree":
 			var ti := int(payload.get("i", -1))
-			if ti >= 0:
+			if ti >= 0 and ti < tree_nodes.size():
 				GameState.trees[str(ti)] = payload.get("s", {})
-				_set_tree_visual(ti, int(GameState.trees[str(ti)].get("a", 1)) == 1)
+				var alive := int(GameState.trees[str(ti)].get("a", 1)) == 1
+				if alive != (not stump_nodes[ti].visible):
+					_set_tree(ti, alive, true)
 		"rock":
 			var ri := int(payload.get("i", -1))
-			if ri >= 0:
+			if ri >= 0 and ri < rock_nodes.size():
 				GameState.rocks[str(ri)] = payload.get("s", {})
-				_set_rock_visual(ri, int(GameState.rocks[str(ri)].get("a", 1)) == 1)
+				_set_rock(ri, int(GameState.rocks[str(ri)].get("a", 1)) == 1)
 		"wflag":
 			GameState.wflags[str(payload.get("k", ""))] = true
 			_update_barriers()
-		"fed":
-			GameState.chickens_fed = int(payload.get("v", 0)) == 1
-		"chickens":
-			GameState.chickens = int(payload.get("v", 0))
-			_refresh_chickens()
+			GameState.check_quests.call_deferred()
+		"fed": GameState.chickens_fed = int(payload.get("v", 0)) == 1
+		"cfed": GameState.cows_fed = int(payload.get("v", 0)) == 1
+		"chickens": GameState.chickens = int(payload.get("v", 0))
+		"cows": GameState.cows = int(payload.get("v", 0))
 		"house":
-			GameState.house_level = int(payload.get("v", 0))
+			GameState.house_level = clampi(int(payload.get("v", 0)), 0, 3)
 			_rebuild_house()
-
-func _refresh_chickens() -> void:
-	for c in chicken_nodes:
-		c.queue_free()
-	chicken_nodes.clear()
-	var L: Dictionary = Content.LAYOUT
-	var rng := RandomNumberGenerator.new()
-	rng.seed = GameState.world_seed + 99
-	for i in GameState.chickens:
-		var ch := Node3D.new()
-		var body := MeshInstance3D.new()
-		var bm := SphereMesh.new()
-		bm.radius = 0.3
-		bm.height = 0.5
-		body.mesh = bm
-		var m := StandardMaterial3D.new()
-		m.albedo_color = Color(0.95, 0.9, 0.8)
-		body.material_override = m
-		body.position.y = 0.35
-		ch.add_child(body)
-		var head := MeshInstance3D.new()
-		var hm := SphereMesh.new()
-		hm.radius = 0.14
-		hm.height = 0.24
-		head.mesh = hm
-		var hm2 := StandardMaterial3D.new()
-		hm2.albedo_color = Color(0.9, 0.85, 0.75)
-		head.material_override = hm2
-		head.position = Vector3(0.2, 0.6, 0)
-		ch.add_child(head)
-		var ang := rng.randf() * TAU
-		var r := rng.randf_range(1.0, 5.0)
-		ch.position = Vector3(float(L["coop"][0]) + cos(ang) * r, _height(float(L["coop"][0]), float(L["coop"][1])), float(L["coop"][1]) + sin(ang) * r)
-		ch.set_meta("phase", rng.randf() * TAU)
-		add_child(ch)
-		chicken_nodes.append(ch)
-
-func _physics_process(_delta: float) -> void:
-	# ayam berjalan ringan (deterministik)
-	var t := GameState.hour * 40.0
-	for i in chicken_nodes.size():
-		var ch: Node3D = chicken_nodes[i]
-		var phase := float(ch.get_meta("phase", 0.0))
-		ch.rotation.y = sin(t * 0.1 + phase) * 2.0
+		"anim":
+			var n := players_root.get_node_or_null(str(int(payload.get("p", 0))))
+			if n and not n.is_local:
+				n.rig.act(str(payload.get("a", "")))

@@ -1,1020 +1,1211 @@
 class_name GameUI
 extends Control
-## HUD + kontrol sentuh + panel-panel + dialog + chat.
+## HUD, panel, dialog, peta, memancing, dan chat.
 
 var world: Node = null
 var dialogue_open := false
 var panel_open := ""
-var paused := false
-var sprint_on := false
+var touch: TouchControls
+var hud: Control
+var quest_card: PanelContainer
 
-var lbl_date: Label
-var lbl_clock: Label
-var lbl_money: Label
-var energy_bar: ProgressBar
-var lbl_energy: Label
-var lbl_quest: Label
-var hotbar_box: HBoxContainer
-var slot_info: Array = []
-var toast_box: VBoxContainer
-var chat_box: VBoxContainer
-var chat_input: LineEdit
-var chat_panel: Control
-var dialogue_panel: PanelContainer
-var dlg_speaker: Label
-var dlg_text: Label
-var dlg_choices: VBoxContainer
-var dlg_next: Button
-var panel_host: PanelContainer
-var panel_title: Label
-var panel_body: VBoxContainer
-var btn_use: Button
-var btn_tool: Button
-var joystick: Joystick
-
-var _dlg_lines: Array = []
-var _dlg_idx := 0
-var _dlg_choices: Array = []
-var _cam_touch := -1
-var _mouse_look := false
-
-class Joystick:
-	extends Control
-	signal moved(vec: Vector2)
-	var knob_off := Vector2.ZERO
-	var active := false
-	var _touch_id := -1
-
-	func _init() -> void:
-		custom_minimum_size = Vector2(170, 170)
-		size = Vector2(170, 170)
-		mouse_filter = Control.MOUSE_FILTER_STOP
-
-	func _gui_input(event: InputEvent) -> void:
-		if event is InputEventScreenTouch:
-			var t := event as InputEventScreenTouch
-			if t.pressed:
-				active = true
-				_touch_id = t.index
-				_update(t.position)
-			elif t.index == _touch_id:
-				active = false
-				_touch_id = -1
-				knob_off = Vector2.ZERO
-				moved.emit(Vector2.ZERO)
-				queue_redraw()
-		elif event is InputEventScreenDrag:
-			var d := event as InputEventScreenDrag
-			if active and d.index == _touch_id:
-				_update(d.position)
-		elif event is InputEventMouseButton:
-			var mb := event as InputEventMouseButton
-			if mb.button_index == MOUSE_BUTTON_LEFT:
-				active = mb.pressed
-				if mb.pressed:
-					_update(mb.position)
-				else:
-					knob_off = Vector2.ZERO
-					moved.emit(Vector2.ZERO)
-					queue_redraw()
-		elif event is InputEventMouseMotion and active:
-			_update(event.position)
-
-	func _update(p: Vector2) -> void:
-		var center := size * 0.5
-		var off := p - center
-		var r := size.x * 0.34
-		if off.length() > r:
-			off = off.normalized() * r
-		knob_off = off
-		moved.emit(off / r)
-		queue_redraw()
-
-	func _draw() -> void:
-		var c := size * 0.5
-		draw_circle(c, size.x * 0.42, Color(0, 0, 0, 0.28))
-		draw_arc(c, size.x * 0.42, 0, TAU, 48, Color(1, 1, 1, 0.35), 3.0)
-		draw_circle(c + knob_off, size.x * 0.17, Color(1, 1, 1, 0.75))
+var _info: Control
+var _q_title: Label
+var _q_desc: Label
+var _q_bar: ProgressBar
+var _q_num: Label
+var _toasts: VBoxContainer
+var _dim: ColorRect
+var _dlg: Control
+var _dlg_box: PanelContainer
+var _dlg_name: Label
+var _dlg_text: Label
+var _dlg_hint: Label
+var _dlg_face: TextureRect
+var _dlg_tag: PanelContainer
+var _dlg_choices: VBoxContainer
+var _lines: Array = []
+var _li := 0
+var _choices: Array = []
+var _type_tw: Tween
+var _panel: PanelContainer
+var _p_title: Label
+var _p_tabs: HBoxContainer
+var _p_body: VBoxContainer
+var _p_scroll: ScrollContainer
+var _chapter: Control
+var _queue: Array = []          # cerita/bab yang menunggu giliran
+var _fish_lbl: Label
+var _reel: Control
+var _reel_need := 0
+var _reel_miss := 0
+var _reel_t := 0.0
+var _reel_zone := 0.4
+var _reel_w := 0.24
+var _reel_speed := 1.0
+var _night: ColorRect
+var _night_lbl: Label
+var _chat_box: VBoxContainer
+var _chat_in: LineEdit
+var _sel_item := ""
+var _map_img: ImageTexture
+var _tick := 0.0
+var _done_banner: Control
 
 func _ready() -> void:
-	world = get_parent() as Node
+	world = get_parent()
 	UIUtil.fill(self)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var th := Theme.new()
-	th.default_font_size = 17
-	theme = th
-
+	theme = UIKit.theme()
+	hud = Control.new()
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UIUtil.fill(hud)
+	add_child(hud)
+	touch = TouchControls.new()
+	touch.ui = self
+	touch.world = world
+	touch.tapped.connect(_on_tap)
+	hud.add_child(touch)
 	_build_hud()
-	_build_touch()
-	_build_chat()
+	_build_fishing()
 	_build_dialogue()
-	_build_panel_host()
+	_build_panel()
+	_build_chat()
+	_night = ColorRect.new()
+	_night.color = Color(0.03, 0.04, 0.1, 0)
+	_night.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UIUtil.fill(_night)
+	add_child(_night)
+	_night_lbl = UIKit.label("", 32, Color(1, 0.95, 0.8), 600)
+	_night_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_night_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_night_lbl.modulate.a = 0.0
+	UIUtil.fill(_night_lbl)
+	add_child(_night_lbl)
 
-	GameState.time_changed.connect(func(_h): _update_clock())
-	GameState.day_started.connect(func(_d): _update_all())
-	GameState.season_changed.connect(func(_s): _update_all())
-	GameState.money_changed.connect(func(_m): _update_money())
-	GameState.energy_changed.connect(func(_e): _update_energy())
-	GameState.inventory_changed.connect(_update_hotbar)
 	GameState.quests_changed.connect(_update_quest)
+	GameState.inventory_changed.connect(_update_quest)
+	GameState.notified.connect(toast)
+	GameState.item_gained.connect(_on_item)
+	GameState.story.connect(func(l): _enqueue({"lines": l}))
+	GameState.chapter_started.connect(func(c): _enqueue({"chapter": c}))
+	GameState.quest_done_fx.connect(_quest_banner)
+	GameState.day_started.connect(_on_day)
 	MultiplayerManager.chat_received.connect(_on_chat)
-	MultiplayerManager.status_changed.connect(func(t): toast(t, Color(0.7, 0.9, 1.0)))
-	_update_all()
+	MultiplayerManager.status_changed.connect(func(t): toast(t, Color(0.75, 0.92, 1.0)))
+	MultiplayerManager.players_changed.connect(func(): touch.layout())
+	_update_quest()
+
+func blocks_game() -> bool:
+	return dialogue_open or panel_open != "" or _chapter != null or _night.color.a > 0.05 or (_chat_in and _chat_in.visible)
+
+func _sync_block() -> void:
+	var b := blocks_game()
+	hud.visible = not (dialogue_open or panel_open != "" or _chapter != null)
+	if b:
+		touch.release_all()
+	var p = world.local_player()
+	if p:
+		p.frozen = b or not world.fishing.is_empty()
+
+func _process(delta: float) -> void:
+	_tick -= delta
+	if _tick <= 0.0:
+		_tick = 0.25
+		_info.queue_redraw()
+		touch.quest_pos = world.quest_target() if world.quest_arrow.visible else null
+		if not blocks_game() and world.fishing.is_empty() and not _queue.is_empty():
+			_next_in_queue()
+	if _reel.visible:
+		_reel_t += delta * _reel_speed
+		_reel.queue_redraw()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_inside_tree():
+		_back()
+
+func _back() -> void:
+	if _chapter:
+		_close_chapter()
+	elif dialogue_open:
+		_advance()
+	elif panel_open != "":
+		close_panel()
+	elif _chat_in.visible:
+		_chat_in.visible = false
+	else:
+		toggle_panel("pause")
+
+func _on_tap(id: String) -> void:
+	match id:
+		"bag": toggle_panel("inventory")
+		"journal", "quest": toggle_panel("journal")
+		"map": toggle_panel("map")
+		"menu": toggle_panel("pause")
+		"chat": _show_chat()
+		"jump": world.local_player().jump()
+		"eat": world.use_selected()
+
+func set_action(t: Dictionary) -> void:
+	touch.action = t
+
+func select_slot(i: int) -> void:
+	GameState.selected_slot = clampi(i, 0, GameState.HOTBAR_SIZE - 1)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not blocks_game():
+		world.local_player().set_look_delta(event.relative.x, event.relative.y)
+	if not (event is InputEventKey):
+		return
+	if event.is_action_pressed("pause"):
+		_back()
+	elif _chapter and event.pressed:
+		_close_chapter()
+	elif dialogue_open:
+		if event.is_action_pressed("interact") or event.is_action_pressed("jump"):
+			_advance()
+	elif event.is_action_pressed("inventory"):
+		toggle_panel("inventory")
+	elif event.is_action_pressed("journal"):
+		toggle_panel("journal")
+	elif panel_open == "":
+		if event.is_action_pressed("interact") or event.is_action_pressed("tool"):
+			if not world.fishing.is_empty():
+				fish_input()
+			else:
+				world.action_held = true
+				world.do_action()
+		elif event.is_action_released("interact") or event.is_action_released("tool"):
+			world.action_held = false
+		elif event.is_action_pressed("jump"):
+			world.local_player().jump()
+		elif event.is_action_pressed("chat"):
+			_show_chat()
+		else:
+			for i in range(1, 9):
+				if event.is_action_pressed("hotbar_%d" % i):
+					select_slot(i - 1)
 
 # ===========================================================================
 # HUD
 # ===========================================================================
 func _build_hud() -> void:
-	var top := VBoxContainer.new()
-	UIUtil.place(top, Control.PRESET_TOP_LEFT, Vector2(18, 14))
-	top.add_theme_constant_override("separation", 4)
-	add_child(top)
-
-	var info := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0, 0, 0, 0.45)
-	sb.corner_radius_top_left = 10
-	sb.corner_radius_top_right = 10
-	sb.corner_radius_bottom_left = 10
-	sb.corner_radius_bottom_right = 10
-	sb.content_margin_left = 14
-	sb.content_margin_right = 14
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 8
-	info.add_theme_stylebox_override("panel", sb)
-	top.add_child(info)
-
+	_info = Control.new()
+	_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UIUtil.place(_info, Control.PRESET_TOP_LEFT, Vector2(16, 14), Vector2(252, 116))
+	_info.draw.connect(_draw_info)
+	hud.add_child(_info)
+	quest_card = PanelContainer.new()
+	quest_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var st := UIKit.box(Color(0.99, 0.95, 0.85, 0.93), 14, UIKit.WOOD, 3, 9)
+	st.content_margin_left = 14
+	st.content_margin_right = 14
+	quest_card.add_theme_stylebox_override("panel", st)
+	UIUtil.place(quest_card, Control.PRESET_TOP_LEFT, Vector2(282, 14), Vector2(372, 0))
+	hud.add_child(quest_card)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 2)
-	info.add_child(v)
-	lbl_date = _label("", 19, Color(1, 0.96, 0.8))
-	lbl_clock = _label("", 26, Color(1, 1, 1))
-	lbl_money = _label("💰0g", 20, Color(1, 0.9, 0.45))
-	v.add_child(lbl_date)
-	v.add_child(lbl_clock)
-	v.add_child(lbl_money)
+	v.add_theme_constant_override("separation", 1)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	quest_card.add_child(v)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(row)
+	_q_title = UIKit.label("", 19, UIKit.INK, 600)
+	_q_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_q_title.clip_text = true
+	row.add_child(_q_title)
+	_q_num = UIKit.label("", 18, UIKit.GREEN.darkened(0.2), 600)
+	row.add_child(_q_num)
+	_q_desc = UIKit.wrap("", 15)
+	_q_desc.custom_minimum_size = Vector2(340, 0)
+	_q_desc.max_lines_visible = 3
+	v.add_child(_q_desc)
+	_q_bar = ProgressBar.new()
+	_q_bar.show_percentage = false
+	_q_bar.custom_minimum_size = Vector2(0, 8)
+	_q_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_q_bar.add_theme_stylebox_override("background", UIKit.box(UIKit.PAPER_D, 4))
+	_q_bar.add_theme_stylebox_override("fill", UIKit.box(UIKit.GREEN, 4))
+	v.add_child(_q_bar)
+	_toasts = VBoxContainer.new()
+	_toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toasts.add_theme_constant_override("separation", 5)
+	UIUtil.place(_toasts, Control.PRESET_CENTER_TOP, Vector2(0, 134), Vector2(560, 0))
+	add_child(_toasts)
+	var fix := func():
+		var sx: float = touch._safe.position.x
+		_info.offset_left = 16 + sx
+		_info.offset_right = 268 + sx
+		quest_card.offset_left = 282 + sx
+		quest_card.offset_right = 654 + sx
+	touch.resized.connect(fix)
+	fix.call()
 
-	energy_bar = ProgressBar.new()
-	energy_bar.custom_minimum_size = Vector2(190, 18)
-	energy_bar.max_value = 100
-	energy_bar.show_percentage = false
-	var ebs := StyleBoxFlat.new()
-	ebs.bg_color = Color(0.2, 0.7, 0.35)
-	ebs.corner_radius_top_left = 6
-	ebs.corner_radius_bottom_left = 6
-	var eb2 := StyleBoxFlat.new()
-	eb2.bg_color = Color(0.12, 0.14, 0.12, 0.8)
-	eb2.corner_radius_top_left = 6
-	eb2.corner_radius_bottom_right = 6
-	energy_bar.add_theme_stylebox_override("fill", ebs)
-	energy_bar.add_theme_stylebox_override("background", eb2)
-	v.add_child(energy_bar)
-	lbl_energy = _label("Energi 100/100", 14, Color(0.85, 1, 0.85))
-	v.add_child(lbl_energy)
-
-	# penanda misi (kanan atas)
-	var quest_p := PanelContainer.new()
-	UIUtil.place(quest_p, Control.PRESET_TOP_RIGHT, Vector2(-14, 14), Vector2(340, 0))
-	quest_p.add_theme_stylebox_override("panel", sb)
-	add_child(quest_p)
-	var qv := VBoxContainer.new()
-	quest_p.add_child(qv)
-	var qt := _label("📋 MISI", 15, Color(0.7, 0.9, 1))
-	qv.add_child(qt)
-	lbl_quest = _label("", 16, Color(1, 1, 1))
-	lbl_quest.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_quest.custom_minimum_size = Vector2(310, 0)
-	qv.add_child(lbl_quest)
-
-	# hotbar bawah tengah
-	hotbar_box = HBoxContainer.new()
-	UIUtil.place(hotbar_box, Control.PRESET_CENTER_BOTTOM, Vector2(0, -104))
-	hotbar_box.add_theme_constant_override("separation", 6)
-	add_child(hotbar_box)
-	slot_info.clear()
-	for i in range(10):
-		var slot := PanelContainer.new()
-		slot.custom_minimum_size = Vector2(60, 66)
-		var st := StyleBoxFlat.new()
-		st.bg_color = Color(0, 0, 0, 0.5)
-		st.border_color = Color(1, 1, 1, 0.4)
-		st.set_border_width_all(2)
-		st.set_corner_radius_all(8)
-		slot.add_theme_stylebox_override("panel", st)
-		var sv := VBoxContainer.new()
-		sv.alignment = BoxContainer.ALIGNMENT_CENTER
-		slot.add_child(sv)
-		var sw := ColorRect.new()
-		sw.custom_minimum_size = Vector2(34, 30)
-		sw.color = Color(0.3, 0.3, 0.3)
-		sv.add_child(sw)
-		var sl := _label("", 13, Color(1, 1, 1))
-		sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		sv.add_child(sl)
-		var si := _label(str(i + 1), 11, Color(1, 1, 1, 0.6))
-		si.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		sv.add_child(si)
-		slot.gui_input.connect(_on_slot_input.bind(i))
-		hotbar_box.add_child(slot)
-		slot_info.append({"panel": slot, "swatch": sw, "label": sl, "style": st})
-
-	# toasts
-	toast_box = VBoxContainer.new()
-	UIUtil.place(toast_box, Control.PRESET_CENTER_TOP, Vector2(0, 12), Vector2(660, 0))
-	toast_box.add_theme_constant_override("separation", 6)
-	add_child(toast_box)
-
-func _label(text: String, size: int, color: Color) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", color)
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
-	l.add_theme_constant_override("outline_size", 3)
-	return l
-
-func _update_all() -> void:
-	_update_clock()
-	_update_money()
-	_update_energy()
-	_update_hotbar()
-	_update_quest()
-	if panel_open == "shop":
-		_open_panel("shop")
-	elif panel_open == "journal":
-		_open_panel("journal")
-	elif panel_open == "bundles":
-		_open_panel("bundles")
-
-func _update_clock() -> void:
-	lbl_date.text = GameState.date_string() + "  •  " + Content.SEASONS[GameState.season_idx()]
-	lbl_clock.text = GameState.clock_string() + ("  🌙" if GameState.is_night() else "  ☀")
-
-func _update_money() -> void:
-	lbl_money.text = "💰%dg" % GameState.money
-
-func _update_energy() -> void:
-	energy_bar.max_value = GameState.max_energy
-	energy_bar.value = GameState.energy
-	lbl_energy.text = "Energi %d/%d" % [int(GameState.energy), int(GameState.max_energy)]
+func _draw_info() -> void:
+	var f := UIKit.font(600)
+	var r := Rect2(Vector2.ZERO, _info.size)
+	_info.draw_style_box(UIKit.box(Color(0.99, 0.95, 0.85, 0.93), 16, UIKit.WOOD, 3), r)
+	var wk := GameState.weather_kind()
+	var ic := {"rain": "rain", "snow": "snow"}.get(wk, "moon" if GameState.is_night() else "sun") as String
+	_info.draw_circle(Vector2(37, 37), 24, Color(0.25, 0.32, 0.55) if GameState.is_night() else Color(0.5, 0.75, 0.92))
+	UIKit.glyph(_info, ic, Vector2(37, 37), 17, Color(1, 0.86, 0.35) if ic in ["sun", "moon"] else Color.WHITE)
+	_info.draw_string(f, Vector2(72, 38), GameState.clock_string(), HORIZONTAL_ALIGNMENT_LEFT, -1, 27, UIKit.INK)
+	_info.draw_string(UIKit.font(500), Vector2(72, 58), "%s %d · Tahun %d" % [Content.SEASONS[GameState.season_idx()], GameState.day_of_season(), GameState.year()], HORIZONTAL_ALIGNMENT_LEFT, 172, 16, UIKit.INK_SOFT)
+	UIKit.glyph(_info, "coin", Vector2(163, 28), 11)
+	_info.draw_string(f, Vector2(178, 35), "%dg" % GameState.money, HORIZONTAL_ALIGNMENT_LEFT, 70, 18, Color(0.62, 0.42, 0.08))
+	UIKit.glyph(_info, "bolt", Vector2(24, 89), 14, UIKit.GOLD.darkened(0.1))
+	var br := Rect2(42, 78, 196, 22)
+	_info.draw_style_box(UIKit.box(UIKit.PAPER_D, 11), br)
+	var k := clampf(GameState.energy / GameState.max_energy, 0.0, 1.0)
+	if k > 0.03:
+		_info.draw_style_box(UIKit.box(UIKit.GREEN if k > 0.5 else (UIKit.GOLD if k > 0.22 else UIKit.RED), 11), Rect2(br.position, Vector2(maxf(22.0, br.size.x * k), 22)))
+	_info.draw_string(f, Vector2(42, 95), "%d / %d" % [int(GameState.energy), int(GameState.max_energy)], HORIZONTAL_ALIGNMENT_CENTER, 196, 15, UIKit.INK)
 
 func _update_quest() -> void:
-	var text := "Belum ada misi aktif."
-	if not GameState.quests_active.is_empty():
-		var q: Dictionary = GameState.quest_def(str(GameState.quests_active[0]))
-		if not q.is_empty():
-			text = "%s\n%s" % [q["title"], q.get("desc", "")]
-	elif not GameState.quests_done.is_empty():
-		text = "🎉 Semua misi utama selesai! Nikmati kebebasan bermain."
-	lbl_quest.text = text
-
-func _on_slot_input(ev: InputEvent, idx: int) -> void:
-	if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-		select_slot(idx)
-
-func select_slot(i: int) -> void:
-	GameState.selected_slot = clampi(i, 0, 9)
-	_update_hotbar()
-
-func _update_hotbar() -> void:
-	for i in range(10):
-		var info: Dictionary = slot_info[i]
-		var id := ""
-		if i < GameState.hotbar.size():
-			id = str(GameState.hotbar[i])
-		var selected := i == GameState.selected_slot
-		var st: StyleBoxFlat = info["style"]
-		st.border_color = Color(1, 0.9, 0.3, 0.95) if selected else Color(1, 1, 1, 0.35)
-		st.set_border_width_all(3 if selected else 2)
-		st.bg_color = Color(0.15, 0.13, 0.08, 0.65) if selected else Color(0, 0, 0, 0.5)
-		if id == "":
-			info["swatch"].color = Color(0.2, 0.2, 0.2, 0.4)
-			info["label"].text = "-"
-		else:
-			info["swatch"].color = Content.item_color(id)
-			var n := GameState.count_item(id)
-			info["label"].text = str(n) if n > 1 else ""
-
-# ===========================================================================
-# Tombol sentuh
-# ===========================================================================
-func _build_touch() -> void:
-	joystick = Joystick.new()
-	UIUtil.place(joystick, Control.PRESET_BOTTOM_LEFT, Vector2(18, -18), Vector2(170, 170))
-	joystick.z_index = 5
-	add_child(joystick)
-	joystick.moved.connect(_on_joy)
-
-	var col := VBoxContainer.new()
-	UIUtil.place(col, Control.PRESET_CENTER_RIGHT, Vector2(-18, 0))
-	col.add_theme_constant_override("separation", 8)
-	col.z_index = 5
-	add_child(col)
-
-	btn_use = _touch_btn("✔ Gunakan", Color(0.25, 0.5, 0.3))
-	btn_use.pressed.connect(func():
-		if dialogue_open:
-			_advance_dialogue()
-		else:
-			world.do_interact())
-	col.add_child(btn_use)
-
-	btn_tool = _touch_btn("⛏ Kerja", Color(0.5, 0.38, 0.2))
-	btn_tool.pressed.connect(func(): world.do_tool())
-	col.add_child(btn_tool)
-
-	var jump := _touch_btn("⤴ Lompat", Color(0.3, 0.4, 0.55))
-	jump.pressed.connect(func():
-		var p = world.local_player()
-		if p and p.is_on_floor():
-			p.velocity.y = PlayerActor.JUMP_V)
-	col.add_child(jump)
-
-	var sprint := _touch_btn("🏃 Lari", Color(0.5, 0.3, 0.35))
-	sprint.toggle_mode = true
-	sprint.pressed.connect(func():
-		sprint_on = sprint.button_pressed
-		var p2 = world.local_player()
-		if p2:
-			p2.sprint_touch = sprint_on)
-	col.add_child(sprint)
-
-	var inv := _touch_btn("🎒 Inventaris", Color(0.35, 0.35, 0.5))
-	inv.pressed.connect(func(): toggle_panel("inventory"))
-	col.add_child(inv)
-
-	var jrnl := _touch_btn("📖 Jurnal", Color(0.4, 0.35, 0.45))
-	jrnl.pressed.connect(func(): toggle_panel("journal"))
-	col.add_child(jrnl)
-
-	var chatb := _touch_btn("💬 Chat", Color(0.3, 0.45, 0.5))
-	chatb.pressed.connect(_show_chat_input)
-	col.add_child(chatb)
-
-	var menu := _touch_btn("⚙ Menu", Color(0.3, 0.3, 0.3))
-	menu.pressed.connect(toggle_pause)
-	col.add_child(menu)
-
-func _touch_btn(text: String, color: Color) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.custom_minimum_size = Vector2(156, 54)
-	b.focus_mode = Control.FOCUS_NONE
-	var st := StyleBoxFlat.new()
-	st.bg_color = color
-	st.set_corner_radius_all(12)
-	st.content_margin_left = 8
-	st.content_margin_right = 8
-	b.add_theme_stylebox_override("normal", st)
-	var st2 := st.duplicate() as StyleBoxFlat
-	st2.bg_color = color.lightened(0.2)
-	b.add_theme_stylebox_override("pressed", st2)
-	b.add_theme_stylebox_override("hover", st2)
-	b.add_theme_font_size_override("font_size", 17)
-	return b
-
-func _on_joy(v: Vector2) -> void:
-	var p = world.local_player() if world else null
-	if p:
-		p.move_vec = v
-
-# ===========================================================================
-# Input global (kamera, hotbar, panel, chat)
-# ===========================================================================
-func _input(event: InputEvent) -> void:
-	# kamera: drag layar (bukan joystick/panel) atau mouse kanan
-	if event is InputEventScreenTouch:
-		var t := event as InputEventScreenTouch
-		if t.pressed:
-			if not _in_controls(t.position) and _cam_touch == -1:
-				_cam_touch = t.index
-		elif t.index == _cam_touch:
-			_cam_touch = -1
-	elif event is InputEventScreenDrag:
-		var d := event as InputEventScreenDrag
-		if d.index == _cam_touch:
-			var p = world.local_player() if world else null
-			if p:
-				p.set_look_delta(d.relative.x, d.relative.y)
-	elif event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_RIGHT:
-			_mouse_look = mb.pressed
-	elif event is InputEventMouseMotion and _mouse_look:
-		var p2 = world.local_player() if world else null
-		if p2:
-			p2.set_look_delta(event.relative.x, event.relative.y)
-
-func _in_controls(pos: Vector2) -> bool:
-	if joystick and joystick.get_global_rect().has_point(pos):
-		return true
-	if hotbar_box.is_visible_in_tree() and hotbar_box.get_global_rect().has_point(pos):
-		return true
-	if dialogue_open and dialogue_panel.get_global_rect().has_point(pos):
-		return true
-	if panel_host.visible and panel_host.get_global_rect().has_point(pos):
-		return true
-	if chat_input and chat_input.visible and chat_input.get_global_rect().has_point(pos):
-		return true
-	return _has_button_at(self, pos)
-
-func _has_button_at(node: Node, pos: Vector2) -> bool:
-	for c in node.get_children():
-		if c is Button and (c as Button).is_visible_in_tree() and (c as Control).get_global_rect().has_point(pos):
-			return true
-		if c is Control and (c as Control).is_visible_in_tree():
-			if _has_button_at(c, pos):
-				return true
-	return false
-
-func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("interact") and dialogue_open:
-		_advance_dialogue()
-		get_viewport().set_input_as_handled()
+	var q := Story.def(GameState.current_quest())
+	quest_card.visible = not q.is_empty()
+	if q.is_empty():
 		return
-	if event.is_action_pressed("ui_cancel"):
-		if dialogue_open:
-			_advance_dialogue()
-		elif panel_open != "" and panel_open != "pause":
-			close_panel()
-		else:
-			toggle_pause()
-		get_viewport().set_input_as_handled()
-		return
-	if event.is_action_pressed("hotbar_1"):
-		select_slot(0)
-	elif event.is_action_pressed("hotbar_2"):
-		select_slot(1)
-	elif event.is_action_pressed("hotbar_3"):
-		select_slot(2)
-	elif event.is_action_pressed("hotbar_4"):
-		select_slot(3)
-	elif event.is_action_pressed("hotbar_5"):
-		select_slot(4)
-	elif event.is_action_pressed("hotbar_6"):
-		select_slot(5)
-	elif event.is_action_pressed("hotbar_7"):
-		select_slot(6)
-	elif event.is_action_pressed("hotbar_8"):
-		select_slot(7)
-	elif event.is_action_pressed("hotbar_9"):
-		select_slot(8)
-	elif event.is_action_pressed("inventory"):
-		toggle_panel("inventory")
-	elif event.is_action_pressed("journal"):
-		toggle_panel("journal")
-	elif event.is_action_pressed("chat"):
-		_show_chat_input()
-	elif event.is_action_pressed("pause"):
-		toggle_pause()
+	var p := GameState.quest_progress(q)
+	_q_title.text = str(q["title"])
+	_q_desc.text = str(q["desc"])
+	_q_bar.visible = int(p[1]) > 1
+	_q_bar.max_value = maxi(1, int(p[1]))
+	_q_bar.value = int(p[0])
+	_q_num.text = "%d/%d" % [mini(int(p[0]), int(p[1])), int(p[1])] if int(p[1]) > 1 else ""
 
-# ===========================================================================
-# Toast
-# ===========================================================================
 func toast(text: String, color: Color = Color.WHITE) -> void:
-	var l := _label(text, 18, color)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	toast_box.add_child(l)
-	var tw := l.create_tween()
-	tw.tween_interval(2.6)
-	tw.tween_property(l, "modulate:a", 0.0, 0.8)
-	tw.tween_callback(l.queue_free)
+	for c in _toasts.get_children():
+		if c.get_meta("t", "") == text and not c.is_queued_for_deletion():
+			return
+	while _toasts.get_child_count() > 3:
+		var old := _toasts.get_child(0)
+		_toasts.remove_child(old)
+		old.queue_free()
+	var pc := PanelContainer.new()
+	pc.set_meta("t", text)
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pc.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var st := UIKit.box(Color(0.24, 0.16, 0.1, 0.88), 18, Color(0, 0, 0, 0), 0, 7)
+	st.content_margin_left = 18
+	st.content_margin_right = 18
+	pc.add_theme_stylebox_override("panel", st)
+	var l := UIKit.label(text, 18, color)
+	pc.add_child(l)
+	_toasts.add_child(pc)
+	pc.modulate.a = 0.0
+	var tw := pc.create_tween()
+	tw.tween_property(pc, "modulate:a", 1.0, 0.15)
+	tw.tween_interval(1.6 + text.length() * 0.035)
+	tw.tween_property(pc, "modulate:a", 0.0, 0.4)
+	tw.tween_callback(pc.queue_free)
 
-# ===========================================================================
-# Chat
-# ===========================================================================
-func _build_chat() -> void:
-	chat_box = VBoxContainer.new()
-	UIUtil.place(chat_box, Control.PRESET_BOTTOM_LEFT, Vector2(18, -210), Vector2(420, 180))
-	chat_box.add_theme_constant_override("separation", 2)
-	add_child(chat_box)
+func _on_item(id: String, n: int) -> void:
+	toast("+%d %s" % [n, Content.item_name(id)], Color(1, 0.97, 0.85))
 
-	chat_panel = Control.new()
-	UIUtil.place(chat_panel, Control.PRESET_BOTTOM_LEFT, Vector2(18, -18), Vector2(420, 44))
-	chat_panel.visible = false
-	add_child(chat_panel)
-	chat_input = LineEdit.new()
-	chat_input.placeholder_text = "Ketik pesan... (Enter kirim, Esc batal)"
-	chat_input.custom_minimum_size = Vector2(420, 44)
-	chat_panel.add_child(chat_input)
-	UIUtil.fill(chat_input)
-	chat_input.text_submitted.connect(func(t):
-		MultiplayerManager.send_chat(t)
-		chat_input.text = ""
-		chat_panel.visible = false)
-	chat_input.visibility_changed.connect(func():
-		if chat_input.visible:
-			chat_input.grab_focus())
-	chat_input.gui_input.connect(func(ev):
-		if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
-			chat_panel.visible = false
-			chat_input.release_focus())
+func _on_day(_d: int) -> void:
+	for f in GameState.current_festivals():
+		toast("Hari ini %s! Datanglah ke alun-alun." % f["name"], Color(1.0, 0.88, 0.45))
+	if GameState.day_of_season() == 1:
+		toast("Musim %s tiba. Tanaman musim lalu berhenti tumbuh." % Content.SEASONS[GameState.season_idx()], Color(1, 0.95, 0.75))
 
-func _show_chat_input() -> void:
-	if not MultiplayerManager.is_online():
-		return
-	chat_panel.visible = true
-	chat_input.grab_focus()
+func _quest_banner(title: String, money: int) -> void:
+	if _done_banner and is_instance_valid(_done_banner):
+		_done_banner.queue_free()
+	var pc := PanelContainer.new()
+	_done_banner = pc
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pc.add_theme_stylebox_override("panel", UIKit.box(UIKit.GREEN, 20, UIKit.PAPER, 4, 14))
+	UIUtil.place(pc, Control.PRESET_CENTER, Vector2(0, -95), Vector2(380, 0))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	pc.add_child(v)
+	for q in [["Misi selesai", 18, Color(1, 1, 0.85)], [title, 28, Color.WHITE], ["+%dg" % money, 20, Color(1, 0.92, 0.5)]]:
+		if q[0] == "+0g":
+			continue
+		var l := UIKit.label(q[0], q[1], q[2], 600)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(l)
+	add_child(pc)
+	pc.pivot_offset = Vector2(190, 50)
+	pc.scale = Vector2(0.5, 0.5)
+	var tw := pc.create_tween()
+	tw.tween_property(pc, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(1.7)
+	tw.tween_property(pc, "modulate:a", 0.0, 0.4)
+	tw.tween_callback(pc.queue_free)
+	Input.vibrate_handheld(40)
 
-func _on_chat(from_name: String, text: String) -> void:
-	var l := _label("%s: %s" % [from_name, text], 15, Color(0.9, 0.95, 1))
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size = Vector2(410, 0)
-	chat_box.add_child(l)
-	while chat_box.get_child_count() > 7:
-		var c := chat_box.get_child(0)
-		chat_box.remove_child(c)
-		c.queue_free()
+func fade_night(reason: String) -> void:
+	_sync_block()
+	_night_lbl.text = reason if reason != "" else "Selamat tidur..."
+	var tw := create_tween()
+	tw.tween_property(_night, "color:a", 1.0, 0.6)
+	tw.parallel().tween_property(_night_lbl, "modulate:a", 1.0, 0.6)
+	tw.tween_interval(1.0 if reason == "" else 2.2)
+	await tw.finished
+	_night_lbl.text = "%s, hari %d" % [Content.SEASONS[GameState.day / GameState.DAYS_PER_SEASON % 4], GameState.day % GameState.DAYS_PER_SEASON + 1]
+	var tw2 := create_tween()
+	tw2.tween_interval(0.8)
+	tw2.tween_property(_night, "color:a", 0.0, 0.8)
+	tw2.parallel().tween_property(_night_lbl, "modulate:a", 0.0, 0.6)
+	tw2.tween_callback(_sync_block)
 
 # ===========================================================================
 # Dialog
 # ===========================================================================
 func _build_dialogue() -> void:
-	dialogue_panel = PanelContainer.new()
-	UIUtil.place(dialogue_panel, Control.PRESET_CENTER_BOTTOM, Vector2(0, -300), Vector2(920, 190))
-	dialogue_panel.visible = false
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.07, 0.09, 0.12, 0.92)
-	st.border_color = Color(0.85, 0.8, 0.55)
-	st.set_border_width_all(2)
-	st.set_corner_radius_all(12)
-	st.content_margin_left = 20
-	st.content_margin_right = 20
-	st.content_margin_top = 12
-	st.content_margin_bottom = 12
-	dialogue_panel.add_theme_stylebox_override("panel", st)
-	add_child(dialogue_panel)
-
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
-	dialogue_panel.add_child(v)
-	dlg_speaker = _label("", 20, Color(1, 0.9, 0.5))
-	v.add_child(dlg_speaker)
-	dlg_text = _label("", 19, Color(0.95, 0.97, 1))
-	dlg_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	dlg_text.custom_minimum_size = Vector2(870, 70)
-	v.add_child(dlg_text)
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_END
-	v.add_child(row)
-	dlg_next = Button.new()
-	dlg_next.text = "Lanjut ▸"
-	dlg_next.custom_minimum_size = Vector2(160, 46)
-	dlg_next.pressed.connect(_advance_dialogue)
-	row.add_child(dlg_next)
-	dlg_choices = VBoxContainer.new()
-	dlg_choices.add_theme_constant_override("separation", 6)
-	v.add_child(dlg_choices)
+	_dlg = Control.new()
+	UIUtil.fill(_dlg)
+	_dlg.visible = false
+	_dlg.mouse_filter = Control.MOUSE_FILTER_STOP
+	_dlg.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			_advance())
+	add_child(_dlg)
+	_dlg_box = PanelContainer.new()
+	_dlg_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var st := UIKit.box(UIKit.PAPER, 22, UIKit.WOOD, 5, 22)
+	st.content_margin_left = 190
+	st.content_margin_right = 34
+	st.content_margin_top = 30
+	_dlg_box.add_theme_stylebox_override("panel", st)
+	UIUtil.place(_dlg_box, Control.PRESET_CENTER_BOTTOM, Vector2(0, -22), Vector2(940, 176))
+	_dlg.add_child(_dlg_box)
+	_dlg_text = UIKit.wrap("", 24, UIKit.INK)
+	_dlg_text.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_dlg_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dlg_box.add_child(_dlg_text)
+	_dlg_face = TextureRect.new()
+	_dlg_face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_dlg_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UIUtil.place(_dlg_face, Control.PRESET_CENTER_BOTTOM, Vector2(-372, -30), Vector2(206, 206))
+	_dlg.add_child(_dlg_face)
+	_dlg_tag = PanelContainer.new()
+	_dlg_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ts := UIKit.box(UIKit.WOOD, 14, UIKit.PAPER, 3, 6)
+	ts.content_margin_left = 20
+	ts.content_margin_right = 20
+	_dlg_tag.add_theme_stylebox_override("panel", ts)
+	UIUtil.place(_dlg_tag, Control.PRESET_CENTER_BOTTOM, Vector2(0, -178))
+	_dlg_tag.grow_horizontal = Control.GROW_DIRECTION_END
+	_dlg_tag.offset_left = -270
+	_dlg_tag.offset_right = -270
+	_dlg.add_child(_dlg_tag)
+	_dlg_name = UIKit.label("", 21, UIKit.PAPER, 600)
+	_dlg_tag.add_child(_dlg_name)
+	_dlg_hint = UIKit.label("Ketuk untuk lanjut", 15, UIKit.INK_SOFT)
+	UIUtil.place(_dlg_hint, Control.PRESET_CENTER_BOTTOM, Vector2(370, -34))
+	_dlg_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dlg.add_child(_dlg_hint)
+	_dlg_choices = VBoxContainer.new()
+	_dlg_choices.add_theme_constant_override("separation", 8)
+	_dlg_choices.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UIUtil.place(_dlg_choices, Control.PRESET_CENTER_BOTTOM, Vector2(180, -212), Vector2(560, 0))
+	_dlg.add_child(_dlg_choices)
 
 func show_dialogue(lines: Array, choices: Array = []) -> void:
-	_dlg_lines = lines
-	_dlg_idx = 0
-	_dlg_choices = choices
+	_lines = lines
+	_li = 0
+	_choices = choices
 	dialogue_open = true
-	dialogue_panel.visible = true
-	_show_current_line()
+	_dlg.visible = true
+	_sync_block()
+	_show_line()
 
-func _show_current_line() -> void:
-	dlg_choices.visible = false
-	for c in dlg_choices.get_children():
+func _show_line() -> void:
+	for c in _dlg_choices.get_children():
 		c.queue_free()
-	if _dlg_idx < _dlg_lines.size():
-		var line = _dlg_lines[_dlg_idx]
-		if line is Dictionary:
-			dlg_speaker.text = str(line.get("who", ""))
-			dlg_text.text = str(line.get("text", ""))
-		else:
-			dlg_speaker.text = ""
-			dlg_text.text = str(line)
-		dlg_next.visible = true
-		dlg_next.text = "Lanjut ▸" if _dlg_idx < _dlg_lines.size() - 1 else "▸"
-	else:
-		_show_choices()
-
-func _advance_dialogue() -> void:
-	if not dialogue_open:
-		return
-	_dlg_idx += 1
-	if _dlg_idx <= _dlg_lines.size():
-		_show_current_line()
-	if _dlg_idx > _dlg_lines.size():
+	var l: Array = _lines[_li]
+	var who := str(l[0])
+	var npc := Content.NPCS.has(who)
+	_dlg_tag.visible = who != ""
+	_dlg_name.text = Content.NPCS[who]["name"] if npc else who
+	if npc:
+		var h := GameState.hearts(who)
+		_dlg_name.text += "  ·  %d hati" % h
+	_dlg_face.visible = npc
+	_dlg_face.texture = IconAtlas.tex("npc_" + who) if npc else null
+	var st := _dlg_box.get_theme_stylebox("panel") as StyleBoxFlat
+	st.content_margin_left = 206 if npc else 44
+	_dlg_tag.offset_left = -270 if npc else -430
+	_dlg_tag.offset_right = _dlg_tag.offset_left
+	_dlg_text.text = str(l[1])
+	_dlg_text.add_theme_color_override("font_color", UIKit.INK if who != "" else UIKit.INK_SOFT)
+	_dlg_text.visible_ratio = 0.0
+	if _type_tw:
+		_type_tw.kill()
+	_type_tw = create_tween()
+	_type_tw.tween_property(_dlg_text, "visible_ratio", 1.0, _dlg_text.text.length() * 0.018)
+	var last := _li >= _lines.size() - 1
+	_dlg_hint.visible = not last or _choices.is_empty()
+	if last and not _choices.is_empty():
 		_show_choices()
 
 func _show_choices() -> void:
-	dlg_next.visible = false
-	dlg_speaker.text = ""
-	dlg_text.text = ""
-	if _dlg_choices.is_empty():
-		close_dialogue()
+	for ch in _choices:
+		var cmd := str(ch["cmd"])
+		var b := UIKit.button(str(ch["text"]), UIKit.GOLD.darkened(0.12) if ch.get("hot", false) else (UIKit.GREEN if cmd != "close" else UIKit.WOOD), func():
+			if cmd == "close":
+				close_dialogue()
+			else:
+				world.handle_cmd(cmd), Vector2(560, 54), 19)
+		b.disabled = ch.get("off", false)
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_dlg_choices.add_child(b)
+
+func _advance() -> void:
+	if not dialogue_open:
 		return
-	dlg_choices.visible = true
-	for c in dlg_choices.get_children():
-		c.queue_free()
-	for ch in _dlg_choices:
-		var b := Button.new()
-		b.text = str(ch.get("text", "..."))
-		b.custom_minimum_size = Vector2(860, 48)
-		b.focus_mode = Control.FOCUS_NONE
-		var st := StyleBoxFlat.new()
-		st.bg_color = Color(0.18, 0.24, 0.3)
-		st.set_corner_radius_all(8)
-		st.content_margin_left = 12
-		b.add_theme_stylebox_override("normal", st)
-		var st2 := st.duplicate() as StyleBoxFlat
-		st2.bg_color = Color(0.26, 0.34, 0.42)
-		b.add_theme_stylebox_override("hover", st2)
-		b.add_theme_stylebox_override("pressed", st2)
-		var cmd := str(ch.get("cmd", "close"))
-		b.pressed.connect(func():
-			if world:
-				world.handle_cmd(cmd))
-		dlg_choices.add_child(b)
+	if _dlg_text.visible_ratio < 0.98:
+		_type_tw.kill()
+		_dlg_text.visible_ratio = 1.0
+		return
+	if _li < _lines.size() - 1:
+		_li += 1
+		_show_line()
+	elif _choices.is_empty():
+		close_dialogue()
 
 func close_dialogue() -> void:
+	if not dialogue_open:
+		return
 	dialogue_open = false
-	dialogue_panel.visible = false
-	_dlg_lines = []
-	_dlg_choices = []
+	_dlg.visible = false
+	world.dialogue_closed()
+	_sync_block()
 
-# ===========================================================================
-# Panel generik (inventaris, toko, jurnal, bundle, jeda)
-# ===========================================================================
-func _build_panel_host() -> void:
-	panel_host = PanelContainer.new()
-	UIUtil.place(panel_host, Control.PRESET_CENTER, Vector2.ZERO, Vector2(720, 520))
-	panel_host.visible = false
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.08, 0.1, 0.13, 0.96)
-	st.border_color = Color(0.7, 0.75, 0.6)
-	st.set_border_width_all(2)
-	st.set_corner_radius_all(14)
-	st.content_margin_left = 20
-	st.content_margin_right = 20
-	st.content_margin_top = 14
-	st.content_margin_bottom = 14
-	panel_host.add_theme_stylebox_override("panel", st)
-	add_child(panel_host)
+# --- bab & cerita berantai ---
+func _enqueue(e: Dictionary) -> void:
+	_queue.append(e)
 
+func _next_in_queue() -> void:
+	var e: Dictionary = _queue.pop_front()
+	if e.has("lines"):
+		show_dialogue(e["lines"], [])
+	else:
+		_show_chapter(int(e["chapter"]))
+
+func _show_chapter(ch: int) -> void:
+	var c := ColorRect.new()
+	c.color = Color(0.1, 0.07, 0.05, 0.9)
+	UIUtil.fill(c)
+	add_child(c)
+	_chapter = c
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	panel_host.add_child(v)
+	v.add_theme_constant_override("separation", 16)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UIUtil.place(v, Control.PRESET_CENTER, Vector2.ZERO, Vector2(820, 0))
+	c.add_child(v)
+	var d: Array = Story.CHAPTERS[ch]
+	for q in [["BAB %d" % ch, 24, UIKit.GOLD, 600], [d[0], 52, UIKit.PAPER, 700], [d[1], 25, Color(0.92, 0.86, 0.75), 400], ["Ketuk untuk mulai", 18, Color(0.75, 0.65, 0.52), 500]]:
+		var l := UIKit.label(q[0], q[1], q[2], q[3])
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.custom_minimum_size = Vector2(820, 0)
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(l)
+	c.modulate.a = 0.0
+	c.create_tween().tween_property(c, "modulate:a", 1.0, 0.6)
+	c.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed and c.modulate.a > 0.9:
+			_close_chapter())
+	_sync_block()
+
+func _close_chapter() -> void:
+	if _chapter == null:
+		return
+	var c := _chapter
+	_chapter = null
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tw := c.create_tween()
+	tw.tween_property(c, "modulate:a", 0.0, 0.4)
+	tw.tween_callback(c.queue_free)
+	_sync_block()
+
+# ===========================================================================
+# Memancing
+# ===========================================================================
+func _build_fishing() -> void:
+	_fish_lbl = UIKit.label("", 26, Color(1, 0.98, 0.9), 600)
+	_fish_lbl.add_theme_constant_override("outline_size", 12)
+	_fish_lbl.add_theme_color_override("font_outline_color", Color(0.15, 0.2, 0.3, 0.9))
+	_fish_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIUtil.place(_fish_lbl, Control.PRESET_CENTER, Vector2(0, 90), Vector2(700, 0))
+	_fish_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_fish_lbl)
+	_reel = Control.new()
+	_reel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UIUtil.place(_reel, Control.PRESET_CENTER, Vector2(0, 150), Vector2(560, 60))
+	_reel.visible = false
+	_reel.draw.connect(_draw_reel)
+	add_child(_reel)
+
+func fish_prompt(t: String, hot: bool = false) -> void:
+	_fish_lbl.text = t
+	_fish_lbl.add_theme_color_override("font_color", UIKit.GOLD if hot else Color(1, 0.98, 0.9))
+
+func start_reel(rare: int) -> void:
+	_reel_need = rare + 1
+	_reel_miss = 0
+	_reel_t = randf() * 2.0
+	_reel_w = [0.3, 0.3, 0.23, 0.17][rare]
+	_reel_speed = [0.8, 0.75, 0.95, 1.2][rare]
+	_new_zone()
+	_reel.visible = true
+	fish_prompt("Ketuk saat ikan di zona hijau!")
+
+func _new_zone() -> void:
+	_reel_zone = randf_range(0.05, 0.95 - _reel_w)
+
+func _reel_x() -> float:
+	return pingpong(_reel_t, 1.0)
+
+func fish_input() -> void:
+	if not _reel.visible:
+		world.fish_tap()
+		return
+	var x := _reel_x()
+	if x >= _reel_zone - 0.015 and x <= _reel_zone + _reel_w + 0.015:
+		_reel_need -= 1
+		Input.vibrate_handheld(25)
+		if _reel_need <= 0:
+			_reel.visible = false
+			world.reel_done(true)
+			return
+		fish_prompt("Bagus! %d lagi" % _reel_need, true)
+	else:
+		_reel_miss += 1
+		if _reel_miss >= 3:
+			_reel.visible = false
+			world.reel_done(false)
+			return
+		fish_prompt("Meleset! Kesempatan tinggal %d" % (3 - _reel_miss))
+	_new_zone()
+
+func end_fishing() -> void:
+	_reel.visible = false
+	_fish_lbl.text = ""
+	_sync_block()
+
+func _draw_reel() -> void:
+	var r := Rect2(Vector2.ZERO, _reel.size)
+	_reel.draw_style_box(UIKit.box(Color(0.16, 0.32, 0.45, 0.95), 24, UIKit.PAPER, 4), r)
+	var w := r.size.x - 20
+	_reel.draw_style_box(UIKit.box(Color(0.5, 0.8, 0.4), 14), Rect2(10 + _reel_zone * w, 9, _reel_w * w, r.size.y - 18))
+	var t := IconAtlas.tex(str(world.fishing.get("fish", "")))
+	if t:
+		_reel.draw_texture_rect(t, Rect2(10 + _reel_x() * w - 34, -4, 68, 68), false)
+
+# ===========================================================================
+# Panel
+# ===========================================================================
+func _build_panel() -> void:
+	_dim = ColorRect.new()
+	_dim.color = Color(0.1, 0.07, 0.04, 0.45)
+	_dim.visible = false
+	UIUtil.fill(_dim)
+	_dim.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed:
+			close_panel())
+	add_child(_dim)
+	_panel = PanelContainer.new()
+	_panel.add_theme_stylebox_override("panel", UIKit.box(UIKit.PAPER, 24, UIKit.WOOD, 6, 20))
+	UIUtil.place(_panel, Control.PRESET_CENTER, Vector2.ZERO, Vector2(1010, 640))
+	_panel.visible = false
+	add_child(_panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	_panel.add_child(v)
 	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
 	v.add_child(row)
-	panel_title = _label("Panel", 24, Color(1, 0.95, 0.75))
-	panel_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(panel_title)
-	var close := Button.new()
-	close.text = "✕"
-	close.custom_minimum_size = Vector2(46, 46)
-	close.pressed.connect(close_panel)
-	row.add_child(close)
-	panel_body = VBoxContainer.new()
-	panel_body.add_theme_constant_override("separation", 8)
-	panel_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(panel_body)
+	_p_title = UIKit.label("", 30, UIKit.INK, 700)
+	_p_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_p_title)
+	_p_tabs = HBoxContainer.new()
+	_p_tabs.add_theme_constant_override("separation", 8)
+	row.add_child(_p_tabs)
+	row.add_child(UIKit.button("Tutup", UIKit.RED, close_panel, Vector2(110, 54), 19))
+	_p_scroll = ScrollContainer.new()
+	_p_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_p_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_p_scroll.scroll_deadzone = 14
+	v.add_child(_p_scroll)
+	_p_body = VBoxContainer.new()
+	_p_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_p_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_p_body.add_theme_constant_override("separation", 10)
+	_p_scroll.add_child(_p_body)
 
 func toggle_panel(name: String) -> void:
-	if paused and name != "pause":
-		return
 	if panel_open == name:
 		close_panel()
-		return
-	_open_panel(name)
-
-func _open_panel(name: String) -> void:
-	close_panel()
-	panel_open = name
-	panel_host.visible = true
-	for c in panel_body.get_children():
-		c.queue_free()
-	match name:
-		"inventory":
-			panel_title.text = "🎒 Inventaris"
-			_build_inventory()
-		"shop":
-			panel_title.text = "🏪 Toko Rina"
-			_build_shop()
-		"journal":
-			panel_title.text = "📖 Jurnal & Kalender"
-			_build_journal()
-		"bundles":
-			panel_title.text = "🏛 Balai Desa — Bundle"
-			_build_bundles()
-		"pause":
-			panel_title.text = "⚙ Menu"
-			_build_pause()
+	else:
+		_open(name)
 
 func close_panel() -> void:
 	panel_open = ""
-	panel_host.visible = false
+	_panel.visible = false
+	_dim.visible = false
+	_sync_block()
+
+func _tabs(list: Array) -> void:
+	for t in list:
+		_p_tabs.add_child(UIKit.button(t[1], UIKit.GREEN if panel_open == t[0] else UIKit.INK_SOFT, _open.bind(t[0]), Vector2(110, 54), 18))
+
+func _open(name: String) -> void:
+	var keep := _p_scroll.scroll_vertical if panel_open == name else 0
+	panel_open = name
+	_panel.visible = true
+	_dim.visible = true
+	for b in [_p_body, _p_tabs]:
+		for c in b.get_children():
+			b.remove_child(c)
+			c.queue_free()
+	match name:
+		"inventory", "craft", "diary", "friends":
+			var tb := [["inventory", "Barang"], ["friends", "Warga"], ["diary", "Harian"]]
+			if GameState.flags.has("dapur"):
+				tb.insert(1, ["craft", "Dapur"])
+			_tabs(tb)
+			_p_title.text = {"inventory": "Tas", "craft": "Dapur & Kerajinan", "diary": "Buku Harian Kakek", "friends": "Warga Desa"}[name]
+			call("_build_" + name)
+		"shop", "sell":
+			_tabs([["shop", "Beli"], ["sell", "Jual"]])
+			_p_title.text = ("Toko Rina" if name == "shop" else "Jual Barang") + "  ·  %dg" % GameState.money
+			call("_build_" + name)
+		"journal": 
+			_p_title.text = "Jurnal"
+			_build_journal()
+		"orders":
+			_p_title.text = "Papan Pesanan"
+			_build_orders()
+		"bundles":
+			_p_title.text = "Balai Desa"
+			_build_bundles()
+		"map":
+			_p_title.text = "Peta Sungai Emas"
+			_build_map()
+		"pause", "settings":
+			_tabs([["pause", "Menu"], ["settings", "Setelan"]])
+			_p_title.text = "Jeda" if name == "pause" else "Setelan"
+			call("_build_" + name)
+	_sync_block()
+	_p_scroll.set_deferred("scroll_vertical", keep)
+
+func _card(parent: Node, c: Color = Color(1, 1, 1, 0.55)) -> HBoxContainer:
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", UIKit.box(c, 14, Color(0, 0, 0, 0), 0, 10))
+	pc.mouse_filter = Control.MOUSE_FILTER_PASS
+	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(pc)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	h.mouse_filter = Control.MOUSE_FILTER_PASS
+	pc.add_child(h)
+	return h
+
+func _texts(h: HBoxContainer, title: String, sub: String, tcol: Color = UIKit.INK) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	v.add_theme_constant_override("separation", 0)
+	v.mouse_filter = Control.MOUSE_FILTER_PASS
+	h.add_child(v)
+	v.add_child(UIKit.label(title, 20, tcol, 600))
+	if sub != "":
+		v.add_child(UIKit.wrap(sub, 16))
+	return v
+
+func _needs(parent: Node, d: Dictionary) -> void:
+	var fl := HFlowContainer.new()
+	fl.add_theme_constant_override("h_separation", 14)
+	fl.mouse_filter = Control.MOUSE_FILTER_PASS
+	parent.add_child(fl)
+	for k in d:
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 2)
+		h.mouse_filter = Control.MOUSE_FILTER_PASS
+		fl.add_child(h)
+		h.add_child(UIKit.icon(str(k), 34))
+		var have := GameState.count_item(str(k))
+		h.add_child(UIKit.label("%s %d/%d" % [Content.item_name(str(k)), mini(have, int(d[k])), int(d[k])], 16, UIKit.GREEN.darkened(0.25) if have >= int(d[k]) else UIKit.RED.darkened(0.1)))
+
+func _desc(id: String) -> String:
+	if Content.CROPS.has(id):
+		return "Hasil kebun. Cocok dijual, dimasak, atau dihadiahkan."
+	if id.begins_with("benih_"):
+		var c: Dictionary = Content.CROPS[id.substr(6)]
+		var s: String = "semua musim" if c["season"] == "any" else "musim " + Content.SEASONS[Content.SEASON_KEYS.find(c["season"])]
+		return "Tumbuh di %s, siap dalam %d hari%s." % [s, c["days"], ", panen berulang" if int(c["regrow"]) > 0 else ""]
+	if Content.FISH.has(id):
+		return "Ikan %s." % Content.FISH[id]["where"]
+	if Content.TOOLS.has(id):
+		return "Alat level %d. Tombol aksi memakainya otomatis." % int(GameState.tool_tier.get(id, 1))
+	return str(Content.ITEMS.get(id, {}).get("desc", ""))
 
 func _build_inventory() -> void:
-	var hint := _label("Tap item untuk menaruhnya di slot hotbar terpilih (slot %d)." % (GameState.selected_slot + 1), 15, Color(0.8, 0.9, 0.85))
-	panel_body.add_child(hint)
-	var grid := GridContainer.new()
-	grid.columns = 8
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
-	panel_body.add_child(grid)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 18)
+	_p_body.add_child(h)
+	var g := GridContainer.new()
+	g.columns = 7
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	g.add_theme_constant_override("h_separation", 8)
+	g.add_theme_constant_override("v_separation", 8)
+	h.add_child(g)
 	var ids: Array = GameState.inventory.keys()
-	ids.sort()
-	if ids.is_empty():
-		grid.add_child(_label("Masih kosong. Tanam & panen dulu!", 16, Color(0.8, 0.8, 0.8)))
+	if not GameState.inventory.has(_sel_item):
+		_sel_item = GameState.selected_item() if GameState.has_item(GameState.selected_item()) else (str(ids[0]) if not ids.is_empty() else "")
 	for id in ids:
 		var sid := str(id)
-		var cell := Button.new()
-		cell.custom_minimum_size = Vector2(76, 76)
-		cell.focus_mode = Control.FOCUS_NONE
-		var st := StyleBoxFlat.new()
-		st.bg_color = Content.item_color(sid)
-		st.set_corner_radius_all(10)
-		cell.add_theme_stylebox_override("normal", st)
-		var st2 := st.duplicate() as StyleBoxFlat
-		st2.bg_color = Content.item_color(sid).lightened(0.2)
-		cell.add_theme_stylebox_override("hover", st2)
-		cell.add_theme_stylebox_override("pressed", st2)
-		var n := GameState.count_item(sid)
-		cell.text = "%s\nx%d" % [_short(sid), n]
-		cell.add_theme_font_size_override("font_size", 13)
-		cell.add_theme_color_override("font_color", _text_on(Content.item_color(sid)))
-		cell.tooltip_text = Content.item_name(sid)
-		cell.pressed.connect(_assign_hotbar.bind(sid))
-		grid.add_child(cell)
-	# info item terpilih
-	var sel := GameState.selected_item()
-	if sel != "":
-		var info := _label("Dipilih: %s — %s" % [Content.item_name(sel), _item_desc(sel)], 16, Color(1, 0.95, 0.8))
-		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		panel_body.add_child(info)
-
-func _assign_hotbar(sid: String) -> void:
-	if GameState.hotbar.size() <= GameState.selected_slot:
-		while GameState.hotbar.size() < GameState.selected_slot:
-			GameState.hotbar.append("")
-		GameState.hotbar.append(sid)
-	else:
-		GameState.hotbar[GameState.selected_slot] = sid
-	GameState.inventory_changed.emit()
-	_update_hotbar()
-
-func _buy_seed(crop_id: String, price: int) -> void:
-	if GameState.spend_money(price):
-		GameState.add_item(Content.seed_id(crop_id), 1)
-		GameState.flags["bought_seed"] = true
-		GameState.check_quests()
-		GameState.notify("Beli benih %s." % Content.CROPS[crop_id]["name"], Color(0.8, 1, 0.8))
-		_open_panel("shop")
-
-func _sell_stack(sid: String, total: int) -> void:
-	var n := GameState.count_item(sid)
-	if n <= 0:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(86, 86)
+		UIKit.style_button(b, UIKit.GOLD if sid == _sel_item else UIKit.PAPER_D)
+		var ic := UIKit.icon(sid, 0)
+		UIUtil.fill(ic, 7)
+		b.add_child(ic)
+		var n := UIKit.label(str(GameState.count_item(sid)) if not Content.TOOLS.has(sid) else "", 18, UIKit.INK, 700)
+		n.add_theme_constant_override("outline_size", 7)
+		n.add_theme_color_override("font_outline_color", UIKit.PAPER)
+		UIUtil.place(n, Control.PRESET_BOTTOM_RIGHT, Vector2(-7, -5))
+		b.add_child(n)
+		b.pressed.connect(func():
+			_sel_item = sid
+			_open("inventory"))
+		g.add_child(b)
+	var side := VBoxContainer.new()
+	side.custom_minimum_size = Vector2(270, 0)
+	side.add_theme_constant_override("separation", 9)
+	h.add_child(side)
+	if _sel_item == "":
 		return
-	GameState.bump("ship:" + sid, n)
-	GameState.remove_item(sid, n)
-	GameState.add_money(total)
-	GameState.bump("ship_total", n)
-	GameState.notify("Terjual %s +%dg" % [Content.item_name(sid), total], Color(1, 0.9, 0.4))
-	_open_panel("shop")
+	var big := UIKit.icon(_sel_item, 118)
+	side.add_child(big)
+	side.add_child(UIKit.label(Content.item_name(_sel_item), 23, UIKit.INK, 700))
+	side.add_child(UIKit.wrap(_desc(_sel_item), 17))
+	if Content.sellable(_sel_item):
+		side.add_child(UIKit.label("Harga jual %dg" % Content.sell_price(_sel_item), 17, Color(0.62, 0.42, 0.08), 600))
+	var row := HBoxContainer.new()
+	side.add_child(UIKit.label("Pasang di bilah bawah:", 16, UIKit.INK_SOFT))
+	var sg := GridContainer.new()
+	sg.columns = 4
+	sg.add_theme_constant_override("h_separation", 6)
+	sg.add_theme_constant_override("v_separation", 6)
+	side.add_child(sg)
+	for i in GameState.HOTBAR_SIZE:
+		var hid := str(GameState.hotbar[i])
+		var sb := UIKit.button("" if hid != "" else str(i + 1), UIKit.GREEN if hid == _sel_item else UIKit.PAPER_D, func():
+			GameState.set_hotbar(i, _sel_item)
+			_open("inventory"), Vector2(62, 58), 17)
+		sb.add_theme_color_override("font_color", UIKit.INK_SOFT)
+		if hid != "":
+			var hi := UIKit.icon(hid, 0)
+			UIUtil.fill(hi, 5)
+			sb.add_child(hi)
+		sg.add_child(sb)
+	if Content.item_energy(_sel_item) > 0:
+		side.add_child(UIKit.button("Makan (+%d energi)" % Content.item_energy(_sel_item), UIKit.GOLD.darkened(0.12), func():
+			if GameState.remove_item(_sel_item, 1):
+				GameState.heal_energy(Content.item_energy(_sel_item))
+			_open("inventory"), Vector2(260, 54), 18))
 
-func _short(id: String) -> String:
-	var n := Content.item_name(id)
-	return n.substr(0, 9) if n.length() > 9 else n
+func _build_craft() -> void:
+	for r in Content.RECIPES:
+		var fl := str(r["unlock_flag"])
+		if fl != "" and not GameState.flags.has(fl):
+			continue
+		var out := str(r["out"])
+		var h := _card(_p_body)
+		h.add_child(UIKit.icon(out, 68))
+		var en := Content.item_energy(out)
+		var v := _texts(h, Content.item_name(out) + (" x%d" % r["count"] if int(r["count"]) > 1 else "") + ("  ·  +%d energi" % en if en > 0 else ""), "")
+		_needs(v, r["bahan"])
+		var ok := true
+		for k in r["bahan"]:
+			ok = ok and GameState.has_item(str(k), int(r["bahan"][k]))
+		var rid := str(r["id"])
+		var b := UIKit.button("Buat", UIKit.GREEN, func():
+			GameState.craft(rid)
+			_open("craft"), Vector2(120, 56))
+		b.disabled = not ok
+		h.add_child(b)
 
-func _item_desc(id: String) -> String:
-	if Content.ITEMS.has(id):
-		return str(Content.ITEMS[id].get("desc", ""))
-	if Content.CROPS.has(id):
-		var c: Dictionary = Content.CROPS[id]
-		return "Musim %s, tumbuh %d hari, jual %dg." % [c["season"], c["days"], c["sell"]]
-	if id.begins_with("benih_"):
-		return "Benih — tanam di petak cangkulan."
-	if Content.TOOLS.has(id):
-		return "Alat kerja. Pilih lalu tekan Kerja."
-	return ""
+func _build_friends() -> void:
+	for id in Content.NPCS:
+		var d: Dictionary = Content.NPCS[id]
+		var met := GameState.flags.has("talk_" + str(id))
+		var h := _card(_p_body)
+		var ic := UIKit.icon("npc_" + str(id), 78)
+		if not met:
+			ic.modulate = Color(0.15, 0.1, 0.08, 0.7)
+		h.add_child(ic)
+		var likes := []
+		if GameState.hearts(id) >= 1:
+			for l in d["likes"]:
+				likes.append(Content.item_name(str(l)))
+		var sub: String = d["role"] + ("  ·  Suka: " + ", ".join(likes) if not likes.is_empty() else "  ·  Kesukaannya belum kamu tahu") if met else "Belum berkenalan"
+		if GameState.spouse == str(id):
+			sub = "Pasanganmu  ·  " + sub
+		_texts(h, str(d["name"]) if met else "???", sub)
+		var hc := Control.new()
+		hc.custom_minimum_size = Vector2(212, 40)
+		hc.mouse_filter = Control.MOUSE_FILTER_PASS
+		var n := GameState.hearts(id)
+		hc.draw.connect(func():
+			for i in 10:
+				UIKit.glyph(hc, "heart", Vector2(12 + i * 21, 20), 9.5, Color(0.92, 0.36, 0.42) if i < n else Color(0.8, 0.7, 0.58)))
+		h.add_child(hc)
 
-func _text_on(c: Color) -> Color:
-	return Color(0.1, 0.1, 0.1) if (c.r * 0.3 + c.g * 0.6 + c.b * 0.1) > 0.6 else Color(1, 1, 1)
+const PAGES := ["Hari ini aku menanam stroberi. Siti menertawakanku karena menanamnya terbalik.", "Yanto takut ayam. Hari ini ia memegang satu. Aku menangis, ayamnya juga.",
+	"Jaya kehilangan istrinya di laut malam ini. Mercusuar padam. Aku berjanji akan menyalakannya lagi, tapi tanganku gemetar.", "Kalau sungai diam, jangan dengarkan airnya. Dengarkan batunya.",
+	"Jantung sungai pecah. Kepingannya kusimpan di tempat paling gelap, supaya tetap ingin bersinar.", "Aku yang mengambil emas terakhir. Untuk obat istriku. Aku tidak menyesal, dan aku menyesal setiap hari.",
+	"Untuk cucuku. Kalau kau membaca ini, berarti kau sudah bertemu semua orang. Itulah rahasianya. Bukan emasnya."]
 
-func _discount_active() -> bool:
-	for f in GameState.current_festivals():
-		if str(f["id"]) == "f_pasar":
-			return true
-	return false
+func _build_diary() -> void:
+	_p_body.add_child(UIKit.label("%d dari 7 halaman ditemukan" % GameState.pages(), 18, UIKit.INK_SOFT))
+	for i in 7:
+		var got := GameState.flags.has("page_%d" % (i + 1))
+		var h := _card(_p_body, Color(1, 0.98, 0.9, 0.9) if got else Color(0.8, 0.7, 0.55, 0.3))
+		_texts(h, "Halaman %d" % (i + 1), PAGES[i] if got else "Belum ditemukan.")
 
 func _build_shop() -> void:
-	var disc := _discount_active()
-	var header := _label("Diskon festival −40% hari ini!" if disc else "Beli benih sesuai musim, jual hasil panen.", 16, Color(1, 0.85, 0.5))
-	panel_body.add_child(header)
+	var disc := false
+	for f in GameState.current_festivals():
+		disc = disc or str(f["id"]) == "f_pasar"
+	if disc:
+		_p_body.add_child(UIKit.label("Pasar Tani! Semua benih diskon 40% hari ini.", 19, UIKit.RED, 600))
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 10)
+	_p_body.add_child(g)
+	var rows: Array = []
+	for cid in Content.seeds_for_season(GameState.season_key()):
+		rows.append(["benih_" + cid, int(Content.CROPS[cid]["seed"] * (0.6 if disc else 1.0)), "seed"])
+	for t in [["kapak", 250], ["linggis", 300]]:
+		if not GameState.has_item(t[0]):
+			rows.append([t[0], t[1], "tool"])
+	if GameState.flags.has("talk_jaya") and not GameState.has_item("pancing"):
+		rows.append(["pancing", 400, "tool"])
+	rows.append(["pakan", 20, "item"])
+	if GameState.quests_done.has("q10"):
+		rows.append(["ayam", 400, "ayam"])
+	if GameState.wflags.has("rumah_kaca"):
+		for cid in Content.CROPS:
+			if int(Content.CROPS[cid]["seed"]) > 0 and Content.CROPS[cid]["season"] != GameState.season_key():
+				rows.append(["benih_" + cid, int(Content.CROPS[cid]["seed"]) * 2, "seed"])
+	for r in rows:
+		var id := str(r[0])
+		var h := _card(g)
+		h.add_child(UIKit.icon(id, 62))
+		_texts(h, Content.item_name(id) + ("  (%d)" % GameState.count_item(id) if GameState.has_item(id) else ""), _desc(id) if id != "ayam" else "Punya %d ekor. Bertelur kalau diberi pakan." % GameState.chickens)
+		var v := VBoxContainer.new()
+		h.add_child(v)
+		for n in ([1, 5] if r[2] in ["seed", "item"] else [1]):
+			var cost := int(r[1]) * int(n)
+			var b := UIKit.button("%s%dg" % ["%dx  " % n if n > 1 else "", cost], UIKit.GREEN, _buy.bind(id, n, cost, str(r[2])), Vector2(112, 44), 17)
+			b.disabled = GameState.money < cost or (id == "ayam" and GameState.chickens >= 12)
+			v.add_child(b)
 
-	var split := HBoxContainer.new()
-	split.add_theme_constant_override("separation", 24)
-	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	panel_body.add_child(split)
+func _buy(id: String, n: int, cost: int, kind: String) -> void:
+	if not GameState.spend_money(cost):
+		return
+	if kind == "ayam":
+		GameState.chickens += 1
+		MultiplayerManager.do_action("chickens", {"v": GameState.chickens})
+	else:
+		GameState.add_item(id, n)
+		if kind == "seed":
+			GameState.flags["bought_seed"] = true
+	GameState.check_quests()
+	_open("shop")
 
-	var buy_col := VBoxContainer.new()
-	buy_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	buy_col.add_child(_label("BELI", 18, Color(0.6, 1, 0.7)))
-	split.add_child(buy_col)
-	var buy_scroll := ScrollContainer.new()
-	buy_scroll.custom_minimum_size = Vector2(320, 360)
-	buy_col.add_child(buy_scroll)
-	var buy_list := VBoxContainer.new()
-	buy_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	buy_scroll.add_child(buy_list)
-
-	var sk := GameState.season_key()
-	for crop_id in Content.seeds_for_season(sk):
-		var price := int(Content.CROPS[crop_id]["seed"])
-		if disc:
-			price = int(price * 0.6)
-		_shop_row(buy_list, "Benih %s" % Content.CROPS[crop_id]["name"], price, _buy_seed.bind(crop_id, price))
-	_shop_row(buy_list, "Pakan Ayam", 8, func():
-		if GameState.spend_money(8):
-			GameState.add_item("pakan", 1)
-			_open_panel("shop"))
-	if not GameState.has_item("kapak"):
-		_shop_row(buy_list, "Kapak (alat)", 250, func():
-			if GameState.spend_money(250):
-				GameState.add_item("kapak", 1)
-				GameState.check_quests()
-				GameState.notify("Kapak dibeli! Tekan Kerja untuk menebang.", Color(0.8, 1, 0.8))
-				_open_panel("shop"))
-	if not GameState.has_item("linggis"):
-		_shop_row(buy_list, "Linggis (alat)", 300, func():
-			if GameState.spend_money(300):
-				GameState.add_item("linggis", 1)
-				GameState.check_quests()
-				GameState.notify("Linggis dibeli! Untuk menambang batu.", Color(0.8, 1, 0.8))
-				_open_panel("shop"))
-	_shop_row(buy_list, "Ayam (kandang)", 250, func():
-		if GameState.spend_money(250):
-			MultiplayerManager.do_action("chickens", {"v": GameState.chickens + 1})
-			GameState.chickens += 1
-			GameState.check_quests()
-			GameState.notify("Ayam baru masuk kandang!", Color(1, 0.9, 0.7))
-			_open_panel("shop"))
-
-	var sell_col := VBoxContainer.new()
-	sell_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sell_col.add_child(_label("JUAL", 18, Color(1, 0.8, 0.6)))
-	split.add_child(sell_col)
-	var sell_scroll := ScrollContainer.new()
-	sell_scroll.custom_minimum_size = Vector2(320, 360)
-	sell_col.add_child(sell_scroll)
-	var sell_list := VBoxContainer.new()
-	sell_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sell_scroll.add_child(sell_list)
-
-	var any := false
+func _build_sell() -> void:
+	var ids: Array = []
+	var total := 0
 	for id in GameState.inventory:
-		var sid := str(id)
-		if Content.TOOLS.has(sid) or sid == "cincin" or sid == "ayam" or sid.begins_with("benih_"):
-			continue
-		var price2 := Content.sell_price(sid)
-		if price2 <= 0:
-			continue
-		any = true
-		var total := price2 * GameState.count_item(sid)
-		_shop_row(sell_list, "%s x%d" % [Content.item_name(sid), GameState.count_item(sid)], total, _sell_stack.bind(sid, total))
-	if not any:
-		sell_list.add_child(_label("Tidak ada yang bisa dijual.", 15, Color(0.8, 0.8, 0.8)))
+		if Content.sellable(str(id)):
+			ids.append(str(id))
+			if Content.CROPS.has(str(id)) or Content.FISH.has(str(id)):
+				total += Content.sell_price(str(id)) * GameState.count_item(str(id))
+	if ids.is_empty():
+		_p_body.add_child(UIKit.wrap("Belum ada yang bisa dijual. Panen, petik, atau tangkap sesuatu dulu.", 20))
+		return
+	if total > 0:
+		_p_body.add_child(UIKit.button("Jual semua hasil kebun & ikan  (+%dg)" % total, UIKit.GOLD.darkened(0.12), func():
+			for id in ids:
+				if Content.CROPS.has(id) or Content.FISH.has(id):
+					_sell(id, GameState.count_item(id))
+			_open("sell"), Vector2(500, 56), 19))
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 10)
+	_p_body.add_child(g)
+	for id in ids:
+		var n := GameState.count_item(id)
+		var h := _card(g)
+		h.add_child(UIKit.icon(id, 58))
+		_texts(h, "%s x%d" % [Content.item_name(id), n], "%dg per buah" % Content.sell_price(id))
+		for q in ([1, n] if n > 1 else [1]):
+			h.add_child(UIKit.button("%s\n+%dg" % ["Satu" if q == 1 else "Semua", q * Content.sell_price(id)], UIKit.GREEN, func():
+				_sell(id, q)
+				_open("sell"), Vector2(92, 58), 16))
 
-func _shop_row(parent: Node, title: String, price: int, on_buy: Callable) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	var l := _label(title, 15, Color(0.95, 0.97, 1))
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(l)
-	var b := Button.new()
-	b.text = "%dg" % price
-	b.custom_minimum_size = Vector2(90, 38)
-	b.focus_mode = Control.FOCUS_NONE
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.25, 0.45, 0.25)
-	st.set_corner_radius_all(8)
-	b.add_theme_stylebox_override("normal", st)
-	var st2 := st.duplicate() as StyleBoxFlat
-	st2.bg_color = Color(0.33, 0.56, 0.33)
-	b.add_theme_stylebox_override("hover", st2)
-	b.add_theme_stylebox_override("pressed", st2)
-	b.pressed.connect(on_buy)
-	row.add_child(b)
-	parent.add_child(row)
+func _sell(id: String, n: int) -> void:
+	if n <= 0 or not GameState.remove_item(id, n):
+		return
+	GameState.add_money(Content.sell_price(id) * n)
+	GameState.bump("ship:" + id, n)
+	GameState.bump("ship_total", n)
 
 func _build_journal() -> void:
-	panel_body.add_child(_label("MISI AKTIF", 18, Color(0.7, 0.9, 1)))
-	if GameState.quests_active.is_empty():
-		panel_body.add_child(_label("Tidak ada. Selesaikan misi sebelumnya!", 15, Color(0.8, 0.8, 0.8)))
+	var groups := {}
 	for qid in GameState.quests_active:
-		var q: Dictionary = GameState.quest_def(str(qid))
+		var q := Story.def(str(qid))
 		if q.is_empty():
 			continue
-		var box := VBoxContainer.new()
-		var t := _label("▸ %s  (Bab %d)" % [q["title"], q["ch"]], 17, Color(1, 0.95, 0.6))
-		box.add_child(t)
-		var d := _label(str(q.get("desc", "")), 15, Color(0.9, 0.93, 1))
-		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		d.custom_minimum_size = Vector2(650, 0)
-		box.add_child(d)
-		panel_body.add_child(box)
-	panel_body.add_child(_label("SELESAI: %d misi" % GameState.quests_done.size(), 16, Color(0.6, 1, 0.7)))
-	panel_body.add_child(_label("KALENDER FESTIVAL", 18, Color(0.7, 0.9, 1)))
+		var ch := int(q["ch"])
+		if not groups.has(ch):
+			groups[ch] = []
+		groups[ch].append(q)
+	var order: Array = groups.keys()
+	order.sort_custom(func(a, b): return (a if a > 0 else 50) < (b if b > 0 else 50))
+	var total := Story.ids().size()
+	_p_body.add_child(UIKit.label("Selesai %d dari %d misi  ·  Halaman harian %d/7" % [GameState.quests_done.size(), total, GameState.pages()], 18, UIKit.INK_SOFT))
+	var cur := GameState.current_quest()
+	for ch in order:
+		_p_body.add_child(UIKit.label(("Bab %d: " % ch if ch >= 1 and ch <= 10 else "") + Story.CHAPTERS[ch][0], 23, UIKit.WOOD, 700))
+		for q in groups[ch]:
+			var qid := str(q["id"])
+			var h := _card(_p_body, Color(1, 0.93, 0.68, 0.95) if qid == cur else Color(1, 1, 1, 0.55))
+			h.add_child(UIKit.icon("npc_" + str(q["giver"]), 62))
+			var p := GameState.quest_progress(q)
+			var v := _texts(h, str(q["title"]) + ("  ·  %d/%d" % [mini(int(p[0]), int(p[1])), int(p[1])] if int(p[1]) > 1 else ""), str(q["desc"]))
+			if str(q["type"]) == "deliver":
+				_needs(v, q["target"])
+			var b := UIKit.button("Diikuti" if qid == cur else "Ikuti", UIKit.GOLD.darkened(0.12) if qid == cur else UIKit.GREEN, func():
+				GameState.tracked = qid
+				GameState.quests_changed.emit()
+				_open("journal"), Vector2(110, 54), 18)
+			h.add_child(b)
+	_p_body.add_child(UIKit.label("Kalender", 23, UIKit.WOOD, 700))
 	for f in Content.FESTIVALS:
-		var when := "Musim %s, hari %d" % [Content.SEASONS[int(f["season"])] if int(f["season"]) >= 0 else "apa saja", f["day"]]
-		panel_body.add_child(_label("• %s — %s" % [f["name"], when], 15, Color(0.9, 0.9, 0.85)))
+		_p_body.add_child(UIKit.label("%s: %s hari %d" % [f["name"], "tiap musim," if int(f["season"]) < 0 else Content.SEASONS[int(f["season"])], f["day"]], 17, UIKit.INK_SOFT))
+
+func _build_orders() -> void:
+	_p_body.add_child(UIKit.wrap("Tiga permintaan baru setiap pagi. Bayarannya lebih tinggi daripada Kotak Panen.", 18))
+	for o in GameState.daily_orders():
+		var done: bool = GameState.daily.has("order_%d" % int(o["i"]))
+		var h := _card(_p_body)
+		h.add_child(UIKit.icon("npc_" + str(o["npc"]), 84))
+		var v := _texts(h, "%s butuh %s" % [Content.NPCS[o["npc"]]["name"], Content.item_name(str(o["item"]))], "Bayaran %dg dan rasa terima kasih." % int(o["rm"]))
+		if not done:
+			_needs(v, {o["item"]: o["n"]})
+		var i := int(o["i"])
+		var b := UIKit.button("Selesai" if done else "Serahkan", UIKit.GREEN, func():
+			GameState.fill_order(i)
+			_open("orders"), Vector2(130, 58))
+		b.disabled = done or not GameState.has_item(str(o["item"]), int(o["n"]))
+		h.add_child(b)
 
 func _build_bundles() -> void:
-	panel_body.add_child(_label("Serahkan item untuk membuka hadiah desa. (8 bundle)", 15, Color(0.85, 0.9, 1)))
+	_p_body.add_child(UIKit.wrap("Persembahan warga untuk menghidupkan desa. Barangnya boleh dikumpulkan sepanjang tahun.", 18))
 	for b in Content.BUNDLES:
 		var bid := str(b["id"])
 		var done := bool(GameState.bundles.get(bid, false))
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
-		var info := VBoxContainer.new()
-		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var t := _label(("✅ " if done else "▫ ") + str(b["name"]), 17, Color(1, 0.95, 0.7) if not done else Color(0.6, 1, 0.7))
-		info.add_child(t)
+		var h := _card(_p_body, Color(0.8, 0.93, 0.72, 0.8) if done else Color(1, 1, 1, 0.55))
+		var v := _texts(h, str(b["name"]), "Sudah lengkap. Terima kasih!" if done else "Hadiah %dg" % int(b["rm"]))
 		if not done:
-			var parts := []
-			for k in b["items"]:
-				var need := int(b["items"][k])
-				var have := GameState.count_item(str(k))
-				var ok := have >= need
-				parts.append("%s %d/%d" % [Content.item_name(str(k)), mini(have, need), need])
-			var il := _label("  ".join(parts), 14, Color(0.85, 0.9, 0.85))
-			il.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			il.custom_minimum_size = Vector2(460, 0)
-			info.add_child(il)
-		row.add_child(info)
-		if not done:
-			var btn := Button.new()
-			btn.text = "Serahkan"
-			btn.custom_minimum_size = Vector2(120, 42)
-			btn.focus_mode = Control.FOCUS_NONE
-			btn.disabled = not GameState.can_deliver_bundle(bid)
-			var st := StyleBoxFlat.new()
-			st.bg_color = Color(0.3, 0.5, 0.3) if not btn.disabled else Color(0.3, 0.3, 0.3)
-			st.set_corner_radius_all(8)
-			btn.add_theme_stylebox_override("normal", st)
-			var bid2 := bid
-			btn.pressed.connect(func():
-				GameState.deliver_bundle(bid2)
-				_open_panel("bundles"))
-			row.add_child(btn)
-		panel_body.add_child(row)
+			_needs(v, b["items"])
+			if bid == "b_sunga":
+				h.add_child(UIKit.label("Di kuil", 17, UIKit.INK_SOFT))
+			else:
+				var bt := UIKit.button("Serahkan", UIKit.GREEN, func():
+					GameState.deliver_bundle(bid)
+					_open("bundles"), Vector2(130, 58))
+				bt.disabled = not GameState.can_deliver_bundle(bid)
+				h.add_child(bt)
+
+func _build_map() -> void:
+	if _map_img == null:
+		_map_img = _render_map()
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(940, 520)
+	c.mouse_filter = Control.MOUSE_FILTER_PASS
+	c.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_p_body.add_child(c)
+	var qp = world.quest_target()
+	c.draw.connect(func():
+		var r := Rect2(210, 0, 520, 520)
+		c.draw_style_box(UIKit.box(UIKit.WOOD, 14), r.grow(5))
+		c.draw_texture_rect(_map_img, r, false)
+		var to := func(x: float, z: float) -> Vector2: return r.position + Vector2(x + 140.0, z + 140.0) / 280.0 * r.size
+		var f := UIKit.font(600)
+		for id in Content.PLACES:
+			var p: Array = Content.PLACES[id]
+			if id == "tambang_dalam" and not GameState.wflags.has("tambang_dalam"):
+				continue
+			var m: Vector2 = to.call(p[1], p[2])
+			c.draw_circle(m, 5, UIKit.WOOD)
+			c.draw_circle(m, 3, UIKit.PAPER)
+			c.draw_string_outline(f, m + Vector2(-80, -8), p[0], HORIZONTAL_ALIGNMENT_CENTER, 160, 14, 5, UIKit.PAPER)
+			c.draw_string(f, m + Vector2(-80, -8), p[0], HORIZONTAL_ALIGNMENT_CENTER, 160, 14, UIKit.INK)
+		for id in world.npcs:
+			var n: Node3D = world.npcs[id]
+			if n.visible and GameState.flags.has("talk_" + str(id)):
+				var t := IconAtlas.tex("npc_" + str(id))
+				if t:
+					c.draw_texture_rect(t, Rect2(to.call(n.global_position.x, n.global_position.z) - Vector2(13, 13), Vector2(26, 26)), false)
+		if qp != null:
+			UIKit.glyph(c, "star", to.call(qp.x, qp.z), 13, Color(0.4, 0.2, 0.05))
+			UIKit.glyph(c, "star", to.call(qp.x, qp.z), 10, UIKit.GOLD)
+		var lp: Node3D = world.local_player()
+		var me: Vector2 = to.call(lp.global_position.x, lp.global_position.z)
+		var fc: Vector3 = lp.facing()
+		var d := Vector2(fc.x, fc.z)
+		c.draw_circle(me, 9, Color.WHITE)
+		c.draw_colored_polygon(PackedVector2Array([me + d * 10, me + d.orthogonal() * 7 - d * 6, me - d.orthogonal() * 7 - d * 6]), UIKit.RED)
+		c.draw_string(f, Vector2(0, 30), "Kamu", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, UIKit.RED)
+		c.draw_string(f, Vector2(0, 58), "Bintang: tujuan misi", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.7, 0.48, 0.08))
+		c.draw_string(f, Vector2(0, 86), "Wajah: warga", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, UIKit.INK_SOFT))
+
+func _render_map() -> ImageTexture:
+	var n := 180
+	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
+	var t: Terrain = world.terrain
+	for z in n:
+		for x in n:
+			var wx := -139.0 + x * 278.0 / n
+			var wz := -139.0 + z * 278.0 / n
+			var h := t.ground_y(wx, wz)
+			var c := Color(0.62, 0.78, 0.45)
+			if h < Terrain.WATER_Y:
+				c = Color(0.42, 0.72, 0.85).darkened(clampf((-h - 1.0) * 0.07, 0.0, 0.25))
+			elif t.road_dist(Vector2(wx, wz)) < 0.6:
+				c = Color(0.88, 0.76, 0.54)
+			elif wz > 96.0 or h < -0.5:
+				c = Color(0.95, 0.87, 0.66)
+			elif wx < -70.0:
+				c = Color(0.45, 0.65, 0.38)
+			if h > 2.5:
+				c = c.lerp(Color(0.66, 0.6, 0.52), clampf((h - 2.5) / 7.0, 0.0, 1.0))
+			c = c.lightened(clampf((h - t.ground_y(wx + 1.5, wz + 1.5)) * -0.12, -0.12, 0.12)) if h > -1.0 else c
+			img.set_pixel(x, z, c)
+	return ImageTexture.create_from_image(img)
 
 func _build_pause() -> void:
 	if MultiplayerManager.is_online():
 		var names := []
 		for id in MultiplayerManager.players:
 			names.append(str(MultiplayerManager.players[id]["name"]))
-		panel_body.add_child(_label("Pemain online: " + ", ".join(names), 16, Color(0.7, 0.9, 1)))
-	var btns := [
-		["▶ Lanjut", func(): toggle_pause()],
-		["💾 Simpan Game", func():
+		_p_body.add_child(UIKit.wrap("Pemain: " + ", ".join(names), 19))
+	for e in [["Lanjut bermain", UIKit.GREEN, close_panel],
+		["Simpan game", UIKit.BLUE, func():
 			if MultiplayerManager.mode == "offline":
-				GameState.save_game()
-				toast("Tersimpan!", Color(0.6, 1, 0.6))
+				toast("Tersimpan!" if GameState.save_game() else "Gagal menyimpan. Cek ruang penyimpanan HP.", Color(0.75, 1, 0.7))
 			else:
-				toast("Hanya bisa menyimpan di single player.", Color(1, 0.7, 0.5))],
-		["🏠 Kembali ke Menu", func():
-			_confirm_quit()],
-		["❌ Keluar Aplikasi", func():
+				toast("Di mode bareng, game tidak disimpan.", Color(1, 0.8, 0.6))],
+		["Kembali ke menu utama", UIKit.WOOD, _quit_to_menu],
+		["Keluar", UIKit.RED, func():
 			if MultiplayerManager.mode == "offline":
 				GameState.save_game()
-			get_tree().quit()],
-	]
-	for entry in btns:
-		var b := Button.new()
-		b.text = entry[0]
-		b.custom_minimum_size = Vector2(400, 56)
-		b.focus_mode = Control.FOCUS_NONE
-		var st := StyleBoxFlat.new()
-		st.bg_color = Color(0.2, 0.26, 0.33)
-		st.set_corner_radius_all(10)
-		b.add_theme_stylebox_override("normal", st)
-		var st2 := st.duplicate() as StyleBoxFlat
-		st2.bg_color = Color(0.28, 0.36, 0.45)
-		b.add_theme_stylebox_override("hover", st2)
-		b.add_theme_stylebox_override("pressed", st2)
-		b.pressed.connect(entry[1])
-		panel_body.add_child(b)
+			get_tree().quit()]]:
+		var b := UIKit.button(e[0], e[1], e[2], Vector2(460, 64), 22)
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_p_body.add_child(b)
 
-func _confirm_quit() -> void:
+func _quit_to_menu() -> void:
 	close_panel()
-	paused = false
 	if MultiplayerManager.mode == "offline":
 		GameState.save_game()
-	var main := get_parent().get_parent() if get_parent() else null
-	if main and main.has_method("show_menu"):
-		if MultiplayerManager.mode != "offline":
-			MultiplayerManager.leave()
-		else:
-			main.show_menu("Game disimpan.")
-
-func toggle_pause() -> void:
-	paused = not paused
-	if paused:
-		_open_panel("pause")
+		world.get_parent().show_menu("Game disimpan.")
 	else:
-		close_panel()
+		MultiplayerManager.leave()
+
+func _build_settings() -> void:
+	build_settings(_p_body, func():
+		touch.layout()
+		world.apply_quality()
+		_open("settings"))
+
+static func build_settings(body: VBoxContainer, changed: Callable) -> void:
+	for s in [["quality", "Grafis", "Turunkan kalau HP terasa panas atau patah-patah.", [[0, "Hemat"], [1, "Seimbang"], [2, "Indah"]]],
+		["sens", "Kecepatan kamera", "", [[0.6, "Pelan"], [1.0, "Sedang"], [1.5, "Cepat"], [2.1, "Kilat"]]],
+		["ui", "Ukuran tombol", "", [[0.85, "Kecil"], [1.0, "Sedang"], [1.2, "Besar"]]],
+		["lefty", "Letak joystick", "", [[false, "Kiri"], [true, "Kanan"]]],
+		["follow", "Kamera ikut berbelok", "", [[true, "Ya"], [false, "Tidak"]]],
+		["shake", "Getaran kamera", "", [[true, "Ya"], [false, "Tidak"]]],
+		["hour", "Panjang hari", "", [[26.0, "7 menit"], [38.0, "11 menit"], [54.0, "16 menit"]]]]:
+		var pc := PanelContainer.new()
+		pc.add_theme_stylebox_override("panel", UIKit.box(Color(1, 1, 1, 0.55), 14, Color(0, 0, 0, 0), 0, 9))
+		pc.mouse_filter = Control.MOUSE_FILTER_PASS
+		body.add_child(pc)
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 8)
+		pc.add_child(h)
+		var v := VBoxContainer.new()
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(v)
+		v.add_child(UIKit.label(s[1], 20, UIKit.INK, 600))
+		if s[2] != "":
+			v.add_child(UIKit.wrap(s[2], 15))
+		var key := str(s[0])
+		var cur = GameState.hour_seconds if key == "hour" else GameState.settings[key]
+		for o in s[3]:
+			var val = o[0]
+			var on: bool = is_equal_approx(float(cur), float(val)) if not (val is bool) else bool(cur) == val
+			h.add_child(UIKit.button(o[1], UIKit.GREEN if on else UIKit.INK_SOFT, func():
+				if key == "hour":
+					GameState.hour_seconds = val
+				else:
+					GameState.settings[key] = val
+				GameState.save_settings()
+				changed.call(), Vector2(108, 52), 17))
+
+# ===========================================================================
+# Chat
+# ===========================================================================
+func _build_chat() -> void:
+	_chat_box = VBoxContainer.new()
+	_chat_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UIUtil.place(_chat_box, Control.PRESET_TOP_LEFT, Vector2(20, 142), Vector2(380, 0))
+	add_child(_chat_box)
+	_chat_in = LineEdit.new()
+	_chat_in.placeholder_text = "Tulis pesan..."
+	_chat_in.visible = false
+	UIUtil.place(_chat_in, Control.PRESET_CENTER_TOP, Vector2(0, 150), Vector2(620, 58))
+	add_child(_chat_in)
+	_chat_in.text_submitted.connect(func(t):
+		MultiplayerManager.send_chat(t)
+		_chat_in.text = ""
+		_chat_in.visible = false
+		_chat_in.release_focus()
+		_sync_block())
+	_chat_in.focus_exited.connect(func():
+		_chat_in.visible = false
+		_sync_block())
+
+func _show_chat() -> void:
+	if MultiplayerManager.is_online():
+		_chat_in.visible = true
+		_chat_in.grab_focus()
+		_sync_block()
+
+func _on_chat(from_name: String, text: String) -> void:
+	var l := UIKit.wrap("%s: %s" % [from_name, text], 17, Color(1, 1, 1))
+	l.add_theme_constant_override("outline_size", 8)
+	l.add_theme_color_override("font_outline_color", Color(0.2, 0.13, 0.08, 0.9))
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chat_box.add_child(l)
+	if _chat_box.get_child_count() > 5:
+		var o := _chat_box.get_child(0)
+		_chat_box.remove_child(o)
+		o.queue_free()
+	var tw := l.create_tween()
+	tw.tween_interval(9.0)
+	tw.tween_property(l, "modulate:a", 0.0, 1.0)
+	tw.tween_callback(l.queue_free)

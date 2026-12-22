@@ -17,74 +17,40 @@ func _ready() -> void:
 	main = get_parent()
 	UIUtil.fill(self)
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	var th := Theme.new()
-	th.default_font_size = 18
-	theme = th
-
-	var bg := ColorRect.new()
-	bg.color = Color(0.07, 0.12, 0.09)
-	UIUtil.fill(bg)
-	add_child(bg)
-
-	# dekorasi sederhana
-	var deco := ColorRect.new()
-	deco.color = Color(0.1, 0.2, 0.13, 0.6)
-	deco.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	deco.anchor_top = 0.72
-	deco.offset_top = 0
-	deco.offset_bottom = 0
-	deco.offset_left = 0
-	deco.offset_right = 0
-	add_child(deco)
+	theme = UIKit.theme()
 
 	var title_box := VBoxContainer.new()
-	# tengah-atas: offset_left -400 relatif terhadap anchor 0.5 (= posisi tengah)
-	UIUtil.place(title_box, Control.PRESET_CENTER_TOP, Vector2(0, 36), Vector2(800, 0))
-	title_box.add_theme_constant_override("separation", 6)
+	UIUtil.place(title_box, Control.PRESET_TOP_LEFT, Vector2(70, 34), Vector2(520, 0))
+	title_box.add_theme_constant_override("separation", -8)
+	title_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(title_box)
-
-	var title := Label.new()
-	title.text = "PANEN ABADI"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 72)
-	title.add_theme_color_override("font_color", Color(0.55, 0.85, 0.45))
-	title.add_theme_color_override("font_outline_color", Color(0.05, 0.1, 0.05))
-	title.add_theme_constant_override("outline_size", 8)
+	var title := UIKit.label("Panen Abadi", 76, UIKit.PAPER, 700)
+	title.add_theme_color_override("font_outline_color", Color(0.42, 0.25, 0.12))
+	title.add_theme_constant_override("outline_size", 22)
 	title_box.add_child(title)
-
-	var sub := Label.new()
-	sub.text = "Kehidupan desa, kebun, cinta & petualangan — terinspirasi Harvest Moon & Stardew Valley"
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.add_theme_font_size_override("font_size", 18)
-	sub.add_theme_color_override("font_color", Color(0.8, 0.88, 0.75))
+	var sub := UIKit.label("Pulang ke Desa Sungai Emas", 25, UIKit.PAPER, 600)
+	sub.add_theme_color_override("font_outline_color", Color(0.42, 0.25, 0.12))
+	sub.add_theme_constant_override("outline_size", 12)
 	title_box.add_child(sub)
 
 	menu_box = VBoxContainer.new()
-	UIUtil.place(menu_box, Control.PRESET_CENTER, Vector2(0, 40), Vector2(340, 0))
+	UIUtil.place(menu_box, Control.PRESET_TOP_LEFT, Vector2(74, 190), Vector2(360, 0))
 	menu_box.add_theme_constant_override("separation", 10)
 	add_child(menu_box)
 
-	_menu_btn("🌱 Main Baru", _open_new_game)
-	_menu_btn("💾 Lanjutkan", _continue_game)
-	_menu_btn("🌐 Multiplayer (Host / Join)", _open_multiplayer)
-	account_btn = _menu_btn("👤 Akun: Tamu", _open_account)
-	_menu_btn("⚙ Pengaturan", _open_settings)
-	_menu_btn("📜 Kredit", _open_credits)
-	_menu_btn("❌ Keluar", func(): get_tree().quit())
+	if GameState.has_save():
+		_menu_btn("Lanjutkan", _continue_game, UIKit.GREEN)
+	_menu_btn("Main Baru", _open_new_game, UIKit.GREEN if not GameState.has_save() else UIKit.WOOD)
+	_menu_btn("Main Bareng", _open_multiplayer, UIKit.BLUE)
+	account_btn = _menu_btn("Akun: Tamu", _open_account, UIKit.WOOD)
+	_menu_btn("Setelan", _open_settings, UIKit.WOOD)
+	_menu_btn("Kredit", _open_credits, UIKit.WOOD)
+	_menu_btn("Keluar", func(): get_tree().quit(), UIKit.RED)
 
 	panel = PanelContainer.new()
-	UIUtil.place(panel, Control.PRESET_CENTER, Vector2.ZERO, Vector2(660, 500))
+	UIUtil.place(panel, Control.PRESET_CENTER, Vector2.ZERO, Vector2(900, 560))
 	panel.visible = false
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.08, 0.12, 0.1, 0.97)
-	st.border_color = Color(0.5, 0.7, 0.45)
-	st.set_border_width_all(2)
-	st.set_corner_radius_all(14)
-	st.content_margin_left = 24
-	st.content_margin_right = 24
-	st.content_margin_top = 16
-	st.content_margin_bottom = 16
-	panel.add_theme_stylebox_override("panel", st)
+	panel.add_theme_stylebox_override("panel", UIKit.box(UIKit.PAPER, 24, UIKit.WOOD, 6, 20))
 	add_child(panel)
 
 	var pv := VBoxContainer.new()
@@ -92,56 +58,42 @@ func _ready() -> void:
 	panel.add_child(pv)
 	var prow := HBoxContainer.new()
 	pv.add_child(prow)
-	panel_title = _label("Judul", 26, Color(1, 0.95, 0.7))
+	panel_title = UIKit.label("", 28, UIKit.INK, 700)
 	panel_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	prow.add_child(panel_title)
-	var back := Button.new()
-	back.text = "✕ Kembali"
-	back.custom_minimum_size = Vector2(140, 46)
-	back.pressed.connect(close_panel)
-	prow.add_child(back)
+	prow.add_child(UIKit.button("Tutup", UIKit.RED, close_panel, Vector2(120, 54), 19))
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	pv.add_child(sc)
 	panel_body = VBoxContainer.new()
 	panel_body.add_theme_constant_override("separation", 10)
-	pv.add_child(panel_body)
+	panel_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(panel_body)
 
-	status_lbl = _label("", 16, Color(0.75, 0.9, 1))
-	UIUtil.place(status_lbl, Control.PRESET_CENTER_BOTTOM, Vector2(0, -40), Vector2(800, 0))
+	status_lbl = UIKit.label("", 19, UIKit.PAPER, 600)
+	status_lbl.add_theme_constant_override("outline_size", 10)
+	status_lbl.add_theme_color_override("font_outline_color", Color(0.3, 0.18, 0.1))
+	UIUtil.place(status_lbl, Control.PRESET_CENTER_BOTTOM, Vector2(0, -20), Vector2(900, 0))
 	status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(status_lbl)
 
 	MultiplayerManager.status_changed.connect(set_status)
 	MultiplayerManager.code_ready.connect(_on_code)
-	MultiplayerManager.kicked.connect(func(r): set_status("⚠ " + r))
+	MultiplayerManager.kicked.connect(func(r): set_status("" + r))
 	MultiplayerManager.players_changed.connect(_refresh_players)
 	_update_account_btn()
 	if MultiplayerManager.is_online():
 		_open_multiplayer()
 
-func _label(text: String, size: int, color: Color) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", color)
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
-	l.add_theme_constant_override("outline_size", 3)
+func _label(text: String, size: int, _color: Color) -> Label:
+	var l := UIKit.label(text, maxi(size, 17), UIKit.INK if size > 17 else UIKit.INK_SOFT)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return l
 
-func _menu_btn(text: String, cb: Callable) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.custom_minimum_size = Vector2(340, 54)
-	b.focus_mode = Control.FOCUS_NONE
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.16, 0.26, 0.18)
-	st.set_corner_radius_all(12)
-	st.content_margin_left = 14
-	b.add_theme_stylebox_override("normal", st)
-	var st2 := st.duplicate() as StyleBoxFlat
-	st2.bg_color = Color(0.23, 0.36, 0.26)
-	b.add_theme_stylebox_override("hover", st2)
-	b.add_theme_stylebox_override("pressed", st2)
-	b.add_theme_font_size_override("font_size", 20)
-	b.pressed.connect(cb)
+func _menu_btn(text: String, cb: Callable, col: Color) -> Button:
+	var b := UIKit.button(text, col, cb, Vector2(360, 58), 22)
 	menu_box.add_child(b)
 	return b
 
@@ -170,18 +122,18 @@ func _field(parent: Node, placeholder: String, secret: bool = false) -> LineEdit
 # Main Baru
 # ---------------------------------------------------------------------------
 func _open_new_game() -> void:
-	open_panel("🌱 Main Baru")
-	panel_body.add_child(_label("Nama petani:", 18, Color(0.9, 0.95, 0.85)))
+	open_panel("Main Baru")
+	panel_body.add_child(_label("Siapa namamu?", 20, UIKit.INK))
 	var name_e := _field(panel_body, "Petani")
+	name_e.max_length = 14
 	name_e.text = GameState.player_name if GameState.player_name != "Petani" else MultiplayerManager.current_account
-	panel_body.add_child(_label("Mulai dari nol: warisan kebun,100g, dan mimpi besar. Musim Semi menanti.", 15, Color(0.8, 0.85, 0.8)))
-	var start := Button.new()
-	start.text = "▶ Mulai Petualangan"
-	start.custom_minimum_size = Vector2(400, 58)
-	start.pressed.connect(func():
-		GameState.player_name = name_e.text.strip_edges() if name_e.text.strip_edges() != "" else "Petani"
-		main.start_single(GameState.player_name))
-	panel_body.add_child(start)
+	if GameState.has_save():
+		var w := _label("Perhatian: simpanan lama akan tertimpa saat kamu tidur pertama kali di permainan baru.", 18, UIKit.INK)
+		w.add_theme_color_override("font_color", UIKit.RED.darkened(0.1))
+		panel_body.add_child(w)
+	panel_body.add_child(UIKit.button("Mulai", UIKit.GREEN, func():
+		var n := name_e.text.strip_edges()
+		main.start_single(n if n != "" else "Petani"), Vector2(400, 62), 23))
 
 func _continue_game() -> void:
 	if not GameState.has_save():
@@ -196,7 +148,7 @@ func _continue_game() -> void:
 # Multiplayer
 # ---------------------------------------------------------------------------
 func _open_multiplayer() -> void:
-	open_panel("🌐 Multiplayer — tanpa server sendiri!")
+	open_panel("Main Bareng")
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 20)
 	panel_body.add_child(tabs)
@@ -206,11 +158,11 @@ func _open_multiplayer() -> void:
 	host_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	host_col.add_theme_constant_override("separation", 8)
 	tabs.add_child(host_col)
-	host_col.add_child(_label("👑 HOST (buat room)", 19, Color(1, 0.9, 0.6)))
+	host_col.add_child(_label("HOST (buat room)", 19, Color(1, 0.9, 0.6)))
 	var pw := _field(host_col, "Password room (opsional)")
 	host_col.add_child(_label("Buka port otomatis via UPnP + kode IP publik.", 14, Color(0.75, 0.85, 0.75)))
 	var host_btn := Button.new()
-	host_btn.text = "▶ Buat Room"
+	host_btn.text = "Buat Room"
 	host_btn.custom_minimum_size = Vector2(300, 54)
 	host_btn.pressed.connect(func(): main.start_host(pw.text.strip_edges()))
 	host_col.add_child(host_btn)
@@ -220,7 +172,7 @@ func _open_multiplayer() -> void:
 	players_lbl = _label("Pemain: -", 16, Color(0.85, 0.9, 1))
 	host_col.add_child(players_lbl)
 	var stop := Button.new()
-	stop.text = "⏹ Tutup Room"
+	stop.text = "Tutup Room"
 	stop.custom_minimum_size = Vector2(300, 46)
 	stop.pressed.connect(func():
 		MultiplayerManager.leave()
@@ -232,30 +184,30 @@ func _open_multiplayer() -> void:
 	join_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	join_col.add_theme_constant_override("separation", 8)
 	tabs.add_child(join_col)
-	join_col.add_child(_label("🚪 JOIN (kode dari host)", 19, Color(0.6, 0.85, 1)))
-	var code_e := _field(join_col, "Kode room12 karakter, mis. ABCD-EFGH-JK")
+	join_col.add_child(_label("JOIN (kode dari host)", 19, Color(0.6, 0.85, 1)))
+	var code_e := _field(join_col, "Kode room 12 karakter, mis. ABCD-EFGH-JK")
 	var pw2 := _field(join_col, "Password room (kalau ada)", true)
 	var join_btn := Button.new()
-	join_btn.text = "▶ Gabung dengan Kode"
+	join_btn.text = "Gabung dengan Kode"
 	join_btn.custom_minimum_size = Vector2(300, 54)
 	join_btn.pressed.connect(func():
 		var err := MultiplayerManager.join_code(code_e.text, pw2.text)
 		if err != "":
-			set_status("⚠ " + err))
+			set_status("" + err))
 	join_col.add_child(join_btn)
 	join_col.add_child(_label("— atau —", 14, Color(0.7, 0.75, 0.7)))
-	var addr_e := _field(join_col, "IP langsung, mis.1.2.3.4:7777")
+	var addr_e := _field(join_col, "IP langsung, mis. 1.2.3.4:7777")
 	var join2 := Button.new()
-	join2.text = "▶ Gabung IP:Port"
+	join2.text = "Gabung IP:Port"
 	join2.custom_minimum_size = Vector2(300, 46)
 	join2.pressed.connect(func():
 		var parts := addr_e.text.split(":")
 		if parts.size() == 2:
 			var err := MultiplayerManager.join_address(parts[0].strip_edges(), int(parts[1]), pw2.text)
 			if err != "":
-				set_status("⚠ " + err)
+				set_status("" + err)
 		else:
-			set_status("⚠ Format IP:port salah."))
+			set_status("Format IP:port salah."))
 	join_col.add_child(join2)
 
 	var help := _label("Cara main bareng: host buat room → kirim kode ke teman → teman gabung. Satu dunia, misi masing-masing, kebun bareng. Bisa lewat internet (UPnP) atau satu WiFi (LAN).", 14, Color(0.8, 0.85, 0.8))
@@ -281,13 +233,13 @@ func _refresh_players() -> void:
 # Akun
 # ---------------------------------------------------------------------------
 func _open_account() -> void:
-	open_panel("👤 Akun Multiplayer")
+	open_panel("Akun Multiplayer")
 	panel_body.add_child(_label("Akun & password disimpan di perangkat ini (hash SHA-256).", 15, Color(0.8, 0.85, 0.8)))
 	panel_body.add_child(_label("Nama akun dipakai sebagai identitasmu saat multiplayer.", 15, Color(0.8, 0.85, 0.8)))
 	var user := _field(panel_body, "Nama akun (3-16 karakter)")
 	if MultiplayerManager.current_account != "":
 		user.text = MultiplayerManager.current_account
-	var pass_e := _field(panel_body, "Password (min4 karakter)", true)
+	var pass_e := _field(panel_body, "Password (min 4 karakter)", true)
 	acc_status = _label("Status: " + ("login sebagai " + MultiplayerManager.current_account if MultiplayerManager.current_account != "" else "belum login"), 16, Color(1, 0.9, 0.6))
 	panel_body.add_child(acc_status)
 	var row := HBoxContainer.new()
@@ -298,7 +250,7 @@ func _open_account() -> void:
 	reg.custom_minimum_size = Vector2(190, 52)
 	reg.pressed.connect(func():
 		var err := MultiplayerManager.register_account(user.text, pass_e.text)
-		acc_status.text = "✅ Berhasil daftar & login!" if err == "" else "⚠ " + err
+		acc_status.text = "Berhasil daftar & login!" if err == "" else "" + err
 		_update_account_btn())
 	row.add_child(reg)
 	var login := Button.new()
@@ -306,7 +258,7 @@ func _open_account() -> void:
 	login.custom_minimum_size = Vector2(190, 52)
 	login.pressed.connect(func():
 		var err := MultiplayerManager.login_account(user.text, pass_e.text)
-		acc_status.text = "✅ Login berhasil!" if err == "" else "⚠ " + err
+		acc_status.text = "Login berhasil!" if err == "" else "" + err
 		_update_account_btn())
 	row.add_child(login)
 	var out := Button.new()
@@ -321,56 +273,18 @@ func _open_account() -> void:
 func _update_account_btn() -> void:
 	if account_btn:
 		var n := MultiplayerManager.current_account
-		account_btn.text = "👤 Akun: " + (n if n != "" else "Tamu")
+		account_btn.text = "Akun: " + (n if n != "" else "Tamu")
 
 # ---------------------------------------------------------------------------
 # Pengaturan & kredit
 # ---------------------------------------------------------------------------
 func _open_settings() -> void:
-	open_panel("⚙ Pengaturan")
-	panel_body.add_child(_label("Kecepatan waktu:", 18, Color(0.9, 0.95, 0.9)))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	panel_body.add_child(row)
-	var b1 := Button.new()
-	b1.text = "Normal (1x)"
-	b1.custom_minimum_size = Vector2(190, 50)
-	b1.pressed.connect(func():
-		GameState.hour_seconds = 25.0
-		set_status("Kecepatan waktu: normal (~7.5 menit/hari)."))
-	row.add_child(b1)
-	var b2 := Button.new()
-	b2.text = "Cepat (2x)"
-	b2.custom_minimum_size = Vector2(190, 50)
-	b2.pressed.connect(func():
-		GameState.hour_seconds = 12.5
-		set_status("Kecepatan waktu:2x (~4 menit/hari)."))
-	row.add_child(b2)
-	panel_body.add_child(_label("Kontrol:", 18, Color(0.9, 0.95, 0.9)))
-	panel_body.add_child(_label("• Sentuh: joystick kiri, tombol kanan, drag layar = kamera", 15, Color(0.85, 0.9, 0.85)))
-	panel_body.add_child(_label("• Keyboard: WASD gerak, E gunakan, F kerja, Spasi lompat,", 15, Color(0.85, 0.9, 0.85)))
-	panel_body.add_child(_label(" 1-9 hotbar, I inventaris, J jurnal, T chat, Esc menu.", 15, Color(0.85, 0.9, 0.85)))
-	panel_body.add_child(_label("• Mouse: klik kanan + geser untuk kamera (desktop).", 15, Color(0.85, 0.9, 0.85)))
+	open_panel("Setelan")
+	GameUI.build_settings(panel_body, _open_settings)
 
 func _open_credits() -> void:
-	open_panel("📜 Kredit")
-	var txt := """PANEN ABADI — v1.0
-
-Game kebun & kehidupan desa3D berlisensi bebas untuk proyekmu.
-Terinspirasi Harvest Moon (Bokujō Monogatari) dan Stardew Valley.
-
-Dibuat dengan Godot Engine4.3.
-Sistem: musim, tanaman, pertemanan, pernikahan, festival,
-bundle balai desa, tambang, multiplayer host/join kode.
-
-Multiplayer: ENet P2P + UPnP + IP publik — tanpa server sendiri.
-Akun: hash SHA-256 + salt, tersimpan lokal di perangkat.
-
-Terima kasih sudah bermain. Selamat berkebun! 🌾"""
-	var l := Label.new()
-	l.text = txt
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size = Vector2(580, 0)
-	l.add_theme_font_size_override("font_size", 17)
-	l.add_theme_color_override("font_color", Color(0.9, 0.95, 0.9))
-	panel_body.add_child(l)
+	open_panel("Kredit")
+	panel_body.add_child(_label("Panen Abadi v2.0", 24, UIKit.INK))
+	panel_body.add_child(_label("Terinspirasi Harvest Moon dan Stardew Valley. Semua model, animasi, dan cerita dibuat khusus untuk game ini.", 18, UIKit.INK))
+	panel_body.add_child(_label("Dibuat dengan Godot Engine 4.3. Huruf: Fredoka (SIL Open Font License).", 18, UIKit.INK))
+	panel_body.add_child(_label("Terima kasih sudah pulang ke Sungai Emas.", 18, UIKit.INK))

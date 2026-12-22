@@ -1,0 +1,119 @@
+extends Node
+## Alat pengembang: ambil gambar dari beberapa sudut. Pakai: godot --path . -- --shots <folder> [nama,nama]
+
+var dir := ""
+var only: PackedStringArray = []
+
+func snap(n: String, wait: float = 0.6) -> void:
+	await get_tree().create_timer(wait).timeout
+	await RenderingServer.frame_post_draw
+	print("STAT %s draw=%d prim=%d" % [n, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])
+	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [dir, n])
+
+func want(n: String) -> bool:
+	return only.is_empty() or only.has(n)
+
+func _ready() -> void:
+	var a := OS.get_cmdline_user_args()
+	var i := a.find("--shots")
+	dir = a[i + 1]
+	if a.size() > i + 2:
+		only = a[i + 2].split(",")
+	var m := get_parent()
+	if want("menu"):
+		await snap("menu", 1.5)
+	var t0 := Time.get_ticks_msec()
+	m.start_single("Muku")
+	print("STAT muat dunia %d ms" % (Time.get_ticks_msec() - t0))
+	var w = m.world
+	var ui = w.ui
+	var p = w.local_player()
+	if want("bab"):
+		await snap("bab", 2.5)
+	await get_tree().create_timer(0.8).timeout
+	ui._queue.clear()
+	ui._close_chapter()
+	for k in ["kentang", "wortel", "stroberi", "kubis", "marigold", "telur", "kayu", "sup", "benih_kentang", "permata", "kakap", "jamur"]:
+		GameState.add_item(k, 7)
+	for t in ["kapak", "linggis", "pancing"]:
+		GameState.add_item(t, 1)
+	var crops := Content.CROPS.keys()
+	for r in 6:
+		for c in 8:
+			var cid: String = crops[(c + r * 8) % crops.size()]
+			var g := int(Content.CROPS[cid]["days"])
+			GameState.plots[str(r * 8 + c)] = {"c": cid, "g": g if r < 4 else int(g * 0.5), "w": (c + r) % 2, "r": 1 if r < 4 else 0}
+	w.refresh_plots()
+	GameState.hour = 10.0
+	GameState.chickens = 5
+	GameState.cows = 2
+	for id in w.npcs:
+		w.npcs[id].reset_day()
+		w.npcs[id]._place(w.npcs[id]._target())
+		w.npcs[id]._goal = w.npcs[id]._target()
+	var spots := [
+		["rumah", 62.0, 72.0, 0.35, 0.3, 7.0, 10.0], ["kebun", 32.0, 58.5, 0.15, 0.6, 7.5, 10.0], ["desa", -7.0, 20.0, 0.25, 0.3, 8.0, 10.0], ["toko", -31.0, 5.0, 0.1, 0.25, 7.0, 10.0],
+		["balai", 14.0, -7.0, 0.1, 0.22, 8.0, 10.0], ["pantai", 17.0, 98.0, 3.3, 0.28, 8.0, 16.0], ["mercusuar", 60.0, 94.0, -2.2, 0.1, 8.0, 20.5], ["tambang", 0.0, -46.0, 0.0, 0.25, 7.0, 10.0],
+		["dalam", 1.0, -106.0, 0.2, 0.3, 7.0, 10.0], ["kuil", -92.0, -22.0, 0.2, 0.25, 9.0, 18.3], ["jembatan", -49.0, 11.0, 1.5, 0.3, 8.0, 10.0], ["malam", -9.0, 20.0, 0.2, 0.3, 8.0, 20.5], ["kandang", 84.0, 60.0, 0.1, 0.35, 8.0, 10.0], ["kincir", -31.0, 78.0, 0.15, 0.15, 8.0, 14.0]]
+	for s in spots:
+		if not want(s[0]):
+			continue
+		if s[0] == "kuil":
+			GameState.wflags["kuil"] = true
+			w._update_barriers()
+		if s[0] == "mercusuar":
+			GameState.wflags["mercusuar"] = true
+		if s[0] == "dalam":
+			GameState.wflags["tambang"] = true
+			GameState.wflags["tambang_dalam"] = true
+			w._update_barriers()
+		GameState.hour = s[6]
+		p.global_position = w.at(s[1], s[2], 0.1)
+		p.cam_yaw = s[3]
+		p.cam_pitch = s[4]
+		p.cam_dist = s[5]
+		p.visual.rotation.y = s[3] + PI
+		await snap(s[0], 1.3)
+	for q in [["m_gugur", 60], ["m_dingin", 88]]:
+		if want(q[0]):
+			GameState.day = q[1]
+			GameState.hour = 10.0
+			w._apply_season()
+			p.global_position = w.at(-7, 22, 0.1)
+			p.cam_yaw = 0.25
+			p.cam_pitch = 0.3
+			p.cam_dist = 9.0
+			await snap(q[0], 1.6)
+	GameState.day = 1
+	w._apply_season()
+	for n in ["inventory", "craft", "friends", "shop", "sell", "journal", "orders", "bundles", "map", "settings", "pause"]:
+		if want("p_" + n):
+			GameState.flags["dapur"] = true
+			ui.toggle_panel(n)
+			await snap("p_" + n, 0.4)
+			ui.close_panel()
+	if want("dialog"):
+		p.global_position = w.npcs["rina"].global_position + Vector3(0.5, 0.2, 2.0)
+		p.cam_yaw = 0.4
+		p.cam_dist = 4.5
+		w.talk_to_npc("rina")
+		await snap("dialog", 2.6)
+		ui.close_dialogue()
+	if want("aksi"):
+		var n := 0
+		for act in ["hoe", "chop", "water", "harvest", "wave", "cheer"]:
+			p.global_position = w.at(44.0, 62.0, 0.1)
+			p.cam_yaw = 1.0
+			p.cam_pitch = 0.15
+			p.cam_dist = 3.4
+			p.visual.rotation.y = 0.3
+			p.rig.act(act)
+			await snap("aksi_" + act, float(CharacterRig.ACT_TIME[act]) * [0.35, 0.35, 0.5, 0.7, 0.5, 0.5][n])
+			n += 1
+			await get_tree().create_timer(0.8).timeout
+		for v in [["jalan", 3.0], ["lari", 6.4]]:
+			for k in 3:
+				p.set_physics_process(false)
+				p.rig.speed = v[1]
+				await snap("aksi_%s%d" % [v[0], k], 0.45 if k == 0 else 0.13)
+	get_tree().quit()
