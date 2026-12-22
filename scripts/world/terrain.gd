@@ -12,6 +12,7 @@ var platforms: Array = []      # {rect: Rect2, y: float, open: bool}
 var noise_tex: ImageTexture
 var mat: ShaderMaterial
 var _noise := FastNoiseLite.new()
+var _spots: Array = []         # rumah & tempat berdiri warga, selalu rata di dunia mana pun
 
 func _init() -> void:
 	var L: Dictionary = Content.LAYOUT
@@ -26,6 +27,11 @@ func _init() -> void:
 		[Vector2(-30, 10), Vector2(-42, 27), 1.7], [Vector2(-9, 46), Vector2(-24, 46), 1.6], [Vector2(-2, -34), Vector2(-15, -38), 1.6], [Vector2(14, -12), Vector2(32, -17), 1.7],
 		[Vector2(62, 65), Vector2(84, 54), 2.0], [Vector2(40, 46), Vector2(50, 39), 1.6], [Vector2(50, 39), Vector2(56, 18), 1.6], [Vector2(20, 31), Vector2(22, 24), 1.5],
 	]
+	for id in NPCActor.SCHEDULE:
+		var hm: Array = Content.NPCS[id]["home"]
+		_spots.append(Vector2(hm[0], hm[1]))
+		for sc in NPCActor.SCHEDULE[id]:
+			_spots.append(Vector2(sc[1], sc[2]))
 	_noise.seed = GameState.world_seed
 	_noise.frequency = 0.011
 	_noise.fractal_octaves = 4
@@ -52,6 +58,9 @@ func _calc(x: float, z: float) -> float:
 	for c in [[-10.0, 10.0, 46.0], [32.0, 58.0, 38.0], [62.0, 62.0, 26.0], [86.0, 60.0, 30.0], [52.0, 26.0, 26.0], [76.0, 30.0, 18.0], [-32.0, 58.0, 26.0],
 			[14.0, -20.0, 24.0], [30.0, -24.0, 18.0], [-14.0, -42.0, 18.0], [-90.0, 20.0, 20.0], [-94.0, -34.0, 17.0], [4.0, 92.0, 22.0], [72.0, 98.0, 16.0]]:
 		h = _flat(h, p.distance_to(Vector2(c[0], c[1])), c[2])
+	for sp in _spots:
+		if absf(sp.x - x) < 10.0 and absf(sp.y - z) < 10.0:
+			h = _flat(h, p.distance_to(sp), 10.0)
 	var rd0 := road_dist(p)
 	if rd0 < 4.0:
 		h = lerpf(h, clampf(h, -0.4, 0.8) * 0.35, 1.0 - smoothstep(0.3, 4.0, rd0))

@@ -7,6 +7,9 @@ const PlayerScript := preload("res://scripts/player/player.gd")
 const NPCScript := preload("res://scripts/npc/npc.gd")
 const UIScript := preload("res://scripts/ui/game_ui.gd")
 
+# Halaman yang selalu kosong: [x, z, setengah lebar, setengah panjang]
+const CLEAR := [[62.0, 72.0, 7.0, 9.0], [50.0, 41.0, 5.0, 4.0], [84.0, 55.0, 8.0, 6.0], [-32.0, 0.0, 6.0, 4.0], [14.0, -11.0, 6.0, 4.0], [-10.0, 10.0, 12.0, 12.0], [52.0, 60.0, 3.0, 3.0]]
+
 var ui: Control
 var terrain: Terrain
 var sun: DirectionalLight3D
@@ -578,6 +581,9 @@ func plot_open(idx: int) -> bool:
 func _free_spot(p: Vector2, pad: float) -> bool:
 	if terrain.road_dist(p) < pad:
 		return false
+	for c in CLEAR:
+		if absf(p.x - c[0]) < c[2] + pad and absf(p.y - c[1]) < c[3] + pad:
+			return false
 	for b in _blocks:
 		if (b as Rect2).grow(pad + 0.8).has_point(p):
 			return false

@@ -76,6 +76,9 @@ func run(world: Node) -> String:
 	w.refresh_plots()
 	var c: Vector2 = w.plot_position(20)
 	for step in ["Cangkul", "Tanam", "Siram"]:
+		if step == "Siram":
+			GameState.plots["20"]["w"] = 0   # kalau hari ini hujan, tanahnya sudah basah
+			w.refresh_plots()
 		await put(c.x, c.y + 1.1, PI)
 		if step == "Tanam":
 			GameState.add_item("benih_kentang", 1)
@@ -174,7 +177,8 @@ func run(world: Node) -> String:
 		var a := Vector2(home[0], home[1])
 		for s in NPCActor.SCHEDULE[id]:
 			var b := Vector2(s[1], s[2])
-			if w.terrain.slope(b.x, b.y) > 0.4 or w.terrain.slope(a.x, a.y) > 0.4:
+			# dermaga punya lantai sendiri di atas laut
+			if (b.y < 100.0 and w.terrain.slope(b.x, b.y) > 0.4) or (a.y < 100.0 and w.terrain.slope(a.x, a.y) > 0.4):
 				return "%s berdiri di tebing: %s" % [id, b]
 			var path: PackedVector2Array = w.find_path(a, b)
 			if path.size() < 2 and a.distance_to(b) > 4.0:

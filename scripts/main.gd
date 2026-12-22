@@ -119,7 +119,11 @@ func _run_smoke() -> void:
 		get_tree().quit(1)
 		return
 	print("SMOKE: start single player")
-	start_single("SmokeTester")
+	var ar := OS.get_cmdline_user_args()
+	var si := ar.find("--seed")
+	GameState.new_game("SmokeTester", int(ar[si + 1]) if si >= 0 else 0)
+	print("SMOKE: dunia %d" % GameState.world_seed)
+	_start_world()
 	await get_tree().create_timer(1.5).timeout
 	if world == null:
 		print("SMOKE FAIL: world not created")
