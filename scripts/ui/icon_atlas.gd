@@ -19,6 +19,9 @@ static func all_ids() -> Array:
 	for c in Content.CROPS:
 		ids.append("benih_" + c)
 	ids.append_array(Furni.LIST.keys())
+	for c in Critter.KINDS:
+		ids.append("hw_" + str(c))
+	ids.append("hw_kuda")
 	return ids
 
 func _ready() -> void:
@@ -33,6 +36,17 @@ func build_items() -> void:
 	_vp = _make_view(Vector2i(CELL * COLS, CELL * COLS), COLS)
 	for i in ids.size():
 		_index[ids[i]] = i
+		if str(ids[i]).begins_with("hw_"):
+			var cr := Critter.new()
+			cr.setup(str(ids[i]).substr(3), null)
+			cr.set_process(false)
+			cr.shade.visible = false
+			var sc: float = {"kucing": 1.36, "anjing": 0.9, "kuda": 0.35}[cr.base]
+			cr.scale = Vector3.ONE * sc
+			cr.rotation = Vector3(0.12, 0.85, 0)
+			cr.position = _cell_pos(i, COLS, COLS) + Vector3(0, {"kucing": -0.34, "anjing": -0.34, "kuda": -0.37}[cr.base], 0)
+			_vp.add_child(cr)
+			continue
 		var n := Models.node(Models.item(ids[i]))
 		n.position = _cell_pos(i, COLS, COLS)
 		if not Content.TOOLS.has(ids[i]) and not Content.FISH.has(ids[i]):

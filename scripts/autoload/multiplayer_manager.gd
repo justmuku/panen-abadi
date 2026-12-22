@@ -10,7 +10,7 @@ signal players_changed
 signal kicked(reason: String)
 signal welcome_received
 
-const PROTO := "2.0"
+const PROTO := "2.1"
 const PORT := 7777
 const B32 := "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 const ACCOUNTS_PATH := "user://accounts.json"

@@ -93,8 +93,17 @@ func _home() -> Vector2:
 	var h: Array = Content.NPCS[npc_id]["home"]
 	return Vector2(h[0], h[1])
 
+const RING := ["kadir", "rina", "dewi", "bima", "arif", "siti", "yanto", "jaya", "laras", "wiryo", "tejo", "sekar", "togar", "nilam"]
+const FARAWAY := ["wiryo", "sekar", "togar", "nilam"]    # tidak ada jalan darat biasa ke alun-alun
+
+func party() -> bool:
+	return GameState.hour >= 8.5 and GameState.hour < 20.5 and not GameState.current_festivals().is_empty()
+
 func _target() -> Vector2:
 	var t := GameState.hour
+	if party():
+		# melingkari sumur
+		return Vector2(-10, 10) + Vector2.from_angle(TAU * RING.find(npc_id) / RING.size() + 0.2) * 4.7
 	var out := _home()
 	if GameState.spouse == npc_id:
 		return Vector2(56.0, 61.0) if t > 9.0 and t < 13.0 else (Vector2(41.5, 47.5) if t >= 13.0 and t < 17.0 else out)
@@ -136,6 +145,10 @@ func _process(delta: float) -> void:
 	var tg := _target()
 	if tg.distance_to(_goal) > 0.5:
 		_goal = tg
+		if npc_id in FARAWAY and Vector2(position.x, position.z).distance_to(tg) > 45.0:
+			_place(tg)
+			_path = []
+			return
 		_path = world.find_path(Vector2(position.x, position.z), tg)
 		_pi = 0
 	var here := Vector2(position.x, position.z)
@@ -162,8 +175,13 @@ func _process(delta: float) -> void:
 		_idle -= delta
 		if _idle < 0.0:
 			_idle = randf_range(3.0, 8.0)
-			create_tween().tween_property(self, "rotation:y", rotation.y + randf_range(-0.9, 0.9), 0.6)
-			if npc_id == "tejo" and randf() < 0.4:
+			if not party():
+				create_tween().tween_property(self, "rotation:y", rotation.y + randf_range(-0.9, 0.9), 0.6)
+			if party():
+				face(world.at(-10, 10))
+				rig.act("joget" if randf() < 0.7 else "cheer")
+				_idle = randf_range(2.4, 4.0)
+			elif npc_id == "tejo" and randf() < 0.4:
 				rig.act("cheer")
 	rig.fishing = npc_id == "jaya" and GameState.hour >= 6.5 and GameState.hour < 17.0 and lp != null and lp.global_position.distance_to(global_position) >= 4.5
 	if rig.fishing:

@@ -47,6 +47,7 @@ func layout() -> void:
 		"action": [Vector2(ex + sx * 82 * u, B - 84 * u), 68.0 * u],
 		"jump": [Vector2(ex + sx * 196 * u, B - 44 * u), 38.0 * u],
 		"eat": [Vector2(ex + sx * 44 * u, B - 206 * u), 38.0 * u],
+		"ride": [Vector2(ex + sx * 200 * u, B - 134 * u), 38.0 * u],
 		"rot": [Vector2(ex + sx * 44 * u, B - 206 * u), 40.0 * u],
 		"cancel": [Vector2(ex + sx * 140 * u, B - 190 * u), 36.0 * u],
 	}
@@ -97,6 +98,7 @@ func _hit(p: Vector2) -> String:
 func _shown(id: String) -> bool:
 	match id:
 		"eat": return _can_eat()
+		"ride": return world.can_ride()
 		"rot": return not world.placing.is_empty()
 		"cancel": return world.decor_mode or not world.placing.is_empty()
 	return true
@@ -271,6 +273,10 @@ func _draw() -> void:
 			"jump":
 				_circle(c, r, Color(0.32, 0.55, 0.7, 0.8), Color(1, 0.98, 0.9, 0.7))
 				UIKit.glyph(self, "jump", c, r * 0.6)
+			"ride":
+				_circle(c, r, Color(0.72, 0.47, 0.28, 0.92), Color(1, 0.98, 0.9, 0.9))
+				_tex("hw_kuda", Rect2(c - Vector2(r, r) * 0.86, Vector2(r, r) * 1.72))
+				_text(f, c + Vector2(0, r + 13), world.ride_label(), 17)
 			"rot", "cancel":
 				_circle(c, r, Color(0.32, 0.55, 0.7, 0.92) if id == "rot" else Color(0.8, 0.36, 0.3, 0.92), Color(1, 0.98, 0.9, 0.9))
 				if id == "rot":

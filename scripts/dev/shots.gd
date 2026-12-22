@@ -189,6 +189,79 @@ func _ready() -> void:
 				ui.close_panel()
 			w.exit_room()
 			await get_tree().create_timer(0.7).timeout
+	if want("hewan"):
+		GameState.hour = 10.0
+		var x := 0.0
+		for k in ["kucing_oren", "kucing_hitam", "anjing_coklat", "anjing_belang", "kuda"]:
+			var c = w._critter(k, w.at(55.0 + x, 84.0))
+			c.rotation.y = 0.5
+			c._still = 6.0 if x > 1.0 and x < 2.0 else 0.0
+			x += 1.0 if k != "anjing_belang" else 1.7
+		p.global_position = w.at(57.0, 87.0, 0.1)
+		p.visible = false
+		p.cam_yaw = 0.0
+		p.cam_pitch = 0.12
+		p.cam_dist = 3.2
+		await snap("hewan", 1.2)
+		p.visible = true
+	if want("kuda"):
+		GameState.horse = {"n": "Guntur"}
+		GameState.pet = {"k": "anjing_coklat", "n": "Bolu", "love": 6}
+		p.global_position = w.at(28.0, 88.0, 0.1)
+		await get_tree().create_timer(0.8).timeout
+		w.horse_node.global_position = w.at(29.5, 88.0)
+		w.horse_node.follow = null
+		await snap("kuda1", 0.8)
+		w.ride_button()
+		p.cam_yaw = -0.9
+		p.cam_pitch = 0.2
+		p.cam_dist = 5.5
+		ui.touch._joy_on = true
+		ui.touch._joy_v = Vector2(0.75, -0.65)
+		await snap("kuda2", 1.6)
+		ui.touch._joy_on = false
+		w.dismount()
+		ui.toggle_panel("pet")
+		await snap("p_pet", 0.3)
+		ui.close_panel()
+		GameState.quests_done.append("u04")
+		ui.toggle_panel("adopsi")
+		await snap("p_adopsi", 0.3)
+		ui.close_panel()
+	if want("festival"):
+		GameState.day = 13
+		GameState.hour = 10.0
+		w._apply_season()
+		for id in w.npcs:
+			w.npcs[id].reset_day()
+			w.npcs[id]._place(w.npcs[id]._target())
+			w.npcs[id]._goal = w.npcs[id]._target()
+		p.global_position = w.at(-9.0, 21.5, 0.1)
+		p.cam_yaw = 0.12
+		p.cam_pitch = 0.3
+		p.cam_dist = 7.5
+		await snap("festival", 3.0)
+		GameState.hour = 19.2
+		await snap("festival2", 1.5)
+		for f in ["f_bunga", "f_panas", "f_lomba"]:
+			w.start_game(f)
+			await snap("lomba_a" + f, 0.6)
+			w.game.begin()
+			for q in 260:
+				w.game._process(0.03)
+				if f == "f_panas":
+					for nn in w.game._things:
+						if nn[2] == 0 and absf(nn[0] - w.game.t) < 0.03:
+							w.game._strike(nn[1])
+				elif f == "f_lomba" and q % 7 == 0:
+					w.game._hop_side((q / 7) % 2)
+				elif f == "f_bunga" and not w.game._things.is_empty():
+					w.game._x = w.game._things[0][0]
+			await snap("lomba_b" + f, 0.05)
+			w.game._end(3)
+			await snap("lomba_c" + f, 0.6)
+			w.game.finished.emit(w.game.kind, 90, 3)
+			w.ui.get_child(-1).queue_free()
 	if want("aksi"):
 		var n := 0
 		for act in ["hoe", "chop", "water", "harvest", "wave", "cheer"]:

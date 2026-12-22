@@ -154,6 +154,7 @@ func _on_tap(id: String) -> void:
 		"jump": world.local_player().jump()
 		"eat": world.use_selected()
 		"rot": world.rotate_piece()
+		"ride": world.ride_button()
 		"cancel":
 			if world.placing.is_empty():
 				world.decor_mode = false
@@ -688,12 +689,14 @@ func _open(name: String) -> void:
 			b.remove_child(c)
 			c.queue_free()
 	match name:
-		"inventory", "craft", "diary", "friends":
+		"inventory", "craft", "diary", "friends", "pet":
 			var tb := [["inventory", "Barang"], ["friends", "Warga"], ["diary", "Harian"]]
 			if GameState.flags.has("dapur"):
 				tb.insert(1, ["craft", "Dapur"])
+			if not GameState.pet.is_empty():
+				tb.append(["pet", "Piaraan"])
 			_tabs(tb)
-			_p_title.text = {"inventory": "Tas", "craft": "Dapur & Kerajinan", "diary": "Buku Harian Kakek", "friends": "Warga Desa"}[name]
+			_p_title.text = {"inventory": "Tas", "craft": "Dapur & Kerajinan", "diary": "Buku Harian Kakek", "friends": "Warga Desa", "pet": "Piaraanku"}[name]
 			call("_build_" + name)
 		"shop", "sell":
 			_tabs([["shop", "Beli"], ["sell", "Jual"]])
@@ -702,6 +705,9 @@ func _open(name: String) -> void:
 		"journal": 
 			_p_title.text = "Jurnal"
 			_build_journal()
+		"adopsi":
+			_p_title.text = "Kandang Yanto  ·  %dg" % GameState.money
+			_build_adopsi()
 		"furni":
 			_p_title.text = "Perabot Buatan Bima  ·  %dg" % GameState.money
 			_build_furni()
@@ -953,6 +959,92 @@ func _buy(id: String, n: int, cost: int, kind: String) -> void:
 			GameState.flags["bought_seed"] = true
 	GameState.check_quests()
 	_open("shop")
+
+func _build_adopsi() -> void:
+	_p_body.add_child(UIKit.wrap("Piaraan ikut ke mana pun kamu pergi, bahkan ke dalam rumah. Kuda berlari hampir dua kali lebih cepat darimu.", 18))
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 10)
+	_p_body.add_child(g)
+	for k in Critter.KINDS.keys() + ["kuda"]:
+		var horse: bool = k == "kuda"
+		if horse and not GameState.quests_done.has("u04"):
+			continue
+		var kd: Dictionary = Critter.KINDS.get(k, {"name": "Kuda Cokelat", "nick": "Guntur"})
+		var cost := 4000 if horse else 500
+		var h := _card(g)
+		h.add_child(UIKit.icon("hw_" + str(k), 92))
+		var have: bool = not GameState.horse.is_empty() if horse else str(GameState.pet.get("k", "")) == k
+		_texts(h, kd["name"], ("Tekan tombol kuda di layar untuk memanggilnya." if horse else "Suka %s." % ("ikan" if str(k).begins_with("kucing") else "telur dan roti")) if not have else "Sudah jadi keluargamu.")
+		var b := UIKit.button("%dg" % cost, UIKit.GREEN, func():
+			if not GameState.spend_money(cost):
+				return
+			if horse:
+				GameState.horse = {"n": kd["nick"]}
+				GameState.flags["punya_kuda"] = true
+				Suara.sfx("kuda")
+			else:
+				GameState.pet = {"k": k, "n": kd["nick"], "love": 1}
+				GameState.flags["punya_piaraan"] = true
+				Suara.sfx("kucing" if str(k).begins_with("kucing") else "anjing")
+			GameState.check_quests()
+			close_panel()
+			toast("%s ikut pulang bersamamu!" % kd["nick"], Color(1, 0.88, 0.6)), Vector2(104, 56), 18)
+		b.disabled = have or GameState.money < cost or (not horse and not GameState.pet.is_empty())
+		h.add_child(b)
+
+func _build_pet() -> void:
+	if GameState.pet.is_empty():
+		_p_body.add_child(UIKit.wrap("Kamu belum punya piaraan. Tanya Yanto.", 20))
+		return
+	var h := _card(_p_body)
+	h.add_child(UIKit.icon("hw_" + str(GameState.pet["k"]), 170))
+	var v := _texts(h, str(GameState.pet["n"]), Critter.KINDS[GameState.pet["k"]]["name"])
+	var hc := Control.new()
+	hc.custom_minimum_size = Vector2(240, 36)
+	var n := int(GameState.pet.get("love", 0))
+	hc.draw.connect(func():
+		for i in 10:
+			UIKit.glyph(hc, "heart", Vector2(12 + i * 22, 18), 10, Color(0.92, 0.36, 0.42) if i < n else Color(0.8, 0.7, 0.58)))
+	v.add_child(hc)
+	v.add_child(UIKit.wrap("Makin sayang, makin sering ia membawakan sesuatu di pagi hari.", 16))
+	var cat: bool = str(GameState.pet["k"]).begins_with("kucing")
+	var foods: Array = Content.FISH.keys() if cat else ["telur", "roti", "susu", "keju"]
+	var food := ""
+	for f in foods:
+		if GameState.has_item(f) and (food == "" or Content.sell_price(f) < Content.sell_price(food)):
+			food = f
+	var fed := GameState.daily.has("pet_makan")
+	var b := UIKit.button("Sudah kenyang" if fed else ("Beri %s" % Content.item_name(food) if food != "" else ("Butuh ikan" if cat else "Butuh telur, roti, atau susu")), UIKit.GREEN, func():
+		if GameState.remove_item(food, 1):
+			GameState.daily["pet_makan"] = true
+			GameState.pet["love"] = mini(10, int(GameState.pet.get("love", 0)) + 2)
+			Suara.sfx("kucing" if cat else "anjing")
+			if world.pet_node:
+				world.pet_node.pet()
+		_open("pet"), Vector2(260, 56), 18)
+	b.disabled = fed or food == ""
+	v.add_child(b)
+	for row in [["Nama piaraan", GameState.pet]] + ([["Nama kuda", GameState.horse]] if not GameState.horse.is_empty() else []):
+		var r := _card(_p_body)
+		var lb := UIKit.label(row[0], 19, UIKit.INK, 600)
+		lb.custom_minimum_size = Vector2(170, 0)
+		r.add_child(lb)
+		var ed := LineEdit.new()
+		ed.text = str(row[1]["n"])
+		ed.max_length = 14
+		ed.custom_minimum_size = Vector2(320, 54)
+		r.add_child(ed)
+		var save := func(_t = ""):
+			var nm := ed.text.strip_edges()
+			if nm != "":
+				row[1]["n"] = nm
+				toast("Halo, %s!" % nm, Color(1, 0.9, 0.7))
+			ed.release_focus()
+			_open("pet")
+		ed.text_submitted.connect(save)
+		r.add_child(UIKit.button("Simpan", UIKit.BLUE, save, Vector2(120, 54), 18))
 
 func _build_furni() -> void:
 	var g := GridContainer.new()

@@ -269,13 +269,15 @@ func _run_smoke() -> void:
 		return _fail("pertumbuhan tanaman")
 	# semua model & ikon harus bisa dibuat
 	for id in IconAtlas.all_ids():
+		if str(id).begins_with("hw_"):
+			continue
 		if Models.item(id).get_surface_count() == 0:
 			return _fail("model barang " + id)
 	for c in Content.CROPS:
 		for st in 4:
 			Models.crop(c, st)
 	# semua panel harus bisa dibuka
-	for p in ["inventory", "craft", "friends", "diary", "shop", "sell", "journal", "orders", "bundles", "map", "pause", "settings", "furni", "decor"]:
+	for p in ["inventory", "craft", "friends", "diary", "shop", "sell", "journal", "orders", "bundles", "map", "pause", "settings", "furni", "decor", "adopsi", "pet"]:
 		world.ui.toggle_panel(p)
 		await get_tree().process_frame
 		world.ui.close_panel()

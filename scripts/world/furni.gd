@@ -21,6 +21,7 @@ const LIST := {
 	"fr_lukisan": {"name": "Lukisan Sungai", "price": 280, "size": [1.3, 0.2, 0.9], "desc": "Digantung di dinding. Sungai Emas saat senja.", "wall": 1.75},
 	"fr_jam": {"name": "Jam Dinding", "price": 260, "size": [0.7, 0.2, 0.7], "desc": "Digantung di dinding. Selalu tepat dua menit terlambat.", "wall": 1.95},
 	"fr_tirai": {"name": "Hiasan Kerang", "price": 320, "size": [1.0, 0.2, 1.0], "desc": "Buatan Nilam. Digantung di dinding.", "wall": 1.7},
+	"fr_piala": {"name": "Piala Festival", "price": 0, "size": [0.5, 0.5, 1.1], "desc": "Medali emas pertamamu. Sengaja ditaruh di tempat yang kelihatan."},
 	"fr_foto": {"name": "Foto Kakek", "price": 0, "size": [0.6, 0.2, 0.8], "desc": "Kakek Surya, tertawa sambil memegang stroberi terbalik.", "wall": 1.75},
 }
 const WALLS := [[Color(0.95, 0.88, 0.74), "Krem"], [Color(0.74, 0.86, 0.78), "Mint"], [Color(0.95, 0.78, 0.74), "Persik"], [Color(0.72, 0.82, 0.93), "Langit"], [Color(0.84, 0.78, 0.92), "Lavender"], [Color(0.72, 0.54, 0.38), "Kayu"]]
@@ -209,6 +210,15 @@ static func _make(id: String) -> ArrayMesh:
 				k.rod(Vector3(x, 0.42, 0.06), Vector3(x, 0.42 - n * 0.14, 0.06), 0.005, 0.005, Color(0.95, 0.92, 0.85), 3)
 				for j in n:
 					k.ball(Vector3(x, 0.32 - j * 0.14, 0.07), Vector3(0.05, 0.042, 0.02), [Color(0.98, 0.78, 0.72), Color(0.97, 0.94, 0.9), Color(0.7, 0.85, 0.88)][(i + j) % 3], 4, 8)
+		"fr_piala":
+			var g := Color(0.98, 0.78, 0.3)
+			k.box(Vector3(0, 0.25, 0), Vector3(0.42, 0.5, 0.42), D, 0.9)
+			k.box(Vector3(0, 0.28, 0.2), Vector3(0.24, 0.12, 0.02), g)
+			k.tube([[Vector3(0, 0.5, 0), 0.13, 0.13, g.darkened(0.1)], [Vector3(0, 0.56, 0), 0.04, 0.04, g], [Vector3(0, 0.68, 0), 0.04, 0.04, g], [Vector3(0, 0.8, 0), 0.15, 0.15, g], [Vector3(0, 1.02, 0), 0.19, 0.19, g.lightened(0.15)], [Vector3(0, 1.03, 0), 0.15, 0.15, g.darkened(0.3)]], 14)
+			for x in [-1.0, 1.0]:
+				for i in 5:
+					var a := -1.3 + i * 0.52
+					k.rod(Vector3(x * (0.16 + cos(a) * 0.1), 0.89 + sin(a) * 0.1, 0), Vector3(x * (0.16 + cos(a + 0.52) * 0.1), 0.89 + sin(a + 0.52) * 0.1, 0), 0.016, 0.016, g, 5)
 		"fr_foto":
 			k.box(Vector3(0, 0, 0.03), Vector3(0.62, 0.78, 0.06), D)
 			k.box(Vector3(0, 0, 0.065), Vector3(0.5, 0.66, 0.01), Color(0.9, 0.83, 0.68))

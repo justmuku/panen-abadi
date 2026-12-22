@@ -25,6 +25,7 @@ var name_label: Label3D
 var cam_yaw := 0.0
 var cam_pitch := 0.42
 var cam_dist := 5.6
+var mount: Critter               # kuda yang ditunggangi
 var carrier: Node3D              # perahu yang sedang dinaiki
 var carrier_off := Vector3(0, 0.12, -0.55)
 var sit := false
@@ -190,7 +191,7 @@ func _process(delta: float) -> void:
 	if not is_local or cam_pivot == null:
 		return
 	_look_idle += delta
-	var tgt := global_position + Vector3(0, 1.35, 0)
+	var tgt := global_position + Vector3(0, 1.35 + (0.75 if mount else 0.0), 0)
 	if is_instance_valid(talk_to):
 		# titik tengah berdua; kamera digeser turun agar wajah ada di atas kotak dialog
 		tgt = (global_position + talk_to.global_position) * 0.5 + Vector3(0, 1.2, 0)
@@ -209,11 +210,31 @@ func _process(delta: float) -> void:
 	cam.h_offset = sin(Time.get_ticks_msec() * 0.07) * _shake * 0.25
 	cam.v_offset = cos(Time.get_ticks_msec() * 0.09) * _shake * 0.25 - 0.62 * tm
 
+const RIDE_H := 0.83     # tinggi pinggul penunggang di atas posisi berdiri
+
+func _ride(delta: float) -> void:
+	var up := 0.0
+	if mount and is_instance_valid(mount):
+		mount.follow = null
+		mount.global_position = global_position
+		mount.rotation.y = visual.rotation.y
+		var v := Vector2(velocity.x, velocity.z).length() if is_local else _net_speed
+		mount.speed = lerpf(mount.speed, v, 1.0 - exp(-8.0 * delta))
+		rig.speed = 0.0
+		up = RIDE_H + mount.body.position.y
+	visual.position.y = lerpf(visual.position.y, up, 1.0 - exp(-14.0 * delta))
+	rig.shade.visible = mount == null and world_ref != null and not world_ref.sun.shadow_enabled
+
+var _net_speed := 0.0
 var _foot := 0
 func _footstep() -> void:
 	# satu suara tiap telapak menyentuh tanah
-	var k := int(floor(rig.phase / PI))
-	if k == _foot or not is_on_floor() or rig.speed < 0.8:
+	var k := int(floor((mount._ph if mount else rig.phase) / PI))
+	if k == _foot or not is_on_floor() or (mount.speed if mount else rig.speed) < 0.8:
+		return
+	if mount:
+		_foot = k
+		Suara.sfx("derap%d" % (k & 1), -8.0, 0.08)
 		return
 	_foot = k
 	var p := global_position
@@ -228,6 +249,7 @@ func _footstep() -> void:
 
 func _physics_process(delta: float) -> void:
 	rig.sitting = sit
+	rig.mounted = mount != null
 	if is_local and carrier:
 		global_position = carrier.to_global(carrier_off)
 		visual.rotation.y = carrier.global_rotation.y
@@ -242,6 +264,7 @@ func _physics_process(delta: float) -> void:
 		_send_pos(delta)
 	else:
 		_remote_move(delta)
+	_ride(delta)
 
 func _local_move(delta: float) -> void:
 	busy = maxf(0.0, busy - delta)
@@ -265,6 +288,8 @@ func _local_move(delta: float) -> void:
 			spd = lerpf(1.2, SPEED_WALK, clampf(amt / 0.6, 0.0, 1.0)) if amt < 0.8 else lerpf(SPEED_WALK, SPEED_RUN, (amt - 0.8) / 0.2)
 		else:
 			spd = SPEED_RUN if run else SPEED_WALK
+		if mount:
+			spd *= 1.85
 		if GameState.energy < 5.0:
 			spd *= 0.7
 		if busy > 0.0:
@@ -297,7 +322,7 @@ func _local_move(delta: float) -> void:
 		visual.rotation.y = lerp_angle(visual.rotation.y, atan2(dir.x, dir.z), 1.0 - exp(-13.0 * delta))
 	var hv := Vector2(velocity.x, velocity.z).length()
 	rig.speed = hv
-	rig.airborne = not is_on_floor() and absf(velocity.y) > 2.0
+	rig.airborne = not is_on_floor() and absf(velocity.y) > 2.0 and mount == null
 
 func _remote_move(delta: float) -> void:
 	if _has_remote_target:
@@ -307,7 +332,8 @@ func _remote_move(delta: float) -> void:
 		visual.rotation.y = lerp_angle(visual.rotation.y, _target_yaw, t)
 		var v := (global_position - old) / maxf(delta, 0.001)
 		rig.speed = lerpf(rig.speed, Vector2(v.x, v.z).length(), 0.3)
-		rig.airborne = v.y > 2.0
+		rig.airborne = v.y > 2.0 and mount == null
+		_net_speed = lerpf(_net_speed, Vector2(v.x, v.z).length(), 0.3)
 
 func _send_pos(delta: float) -> void:
 	if not is_local or MultiplayerManager.mode == "offline":

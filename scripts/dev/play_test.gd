@@ -299,5 +299,96 @@ func run(world: Node) -> String:
 		w._soundscape(p)
 		if Suara.current() != spot[2]:
 			return "lagu salah: %s, harusnya %s" % [Suara.current(), spot[2]]
+	# 12. piaraan dan kuda
+	GameState.pet = {"k": "kucing_oren", "n": "Oyen", "love": 0}
+	GameState.horse = {"n": "Guntur"}
+	GameState.hour = 10.0
+	await put(20, 88, 0)
+	await wait(0.6)
+	if w.pet_node == null or w.horse_node == null:
+		return "piaraan atau kuda tidak muncul"
+	await put(26, 88, 0)
+	await wait(1.8)
+	if w.pet_node.global_position.distance_to(p.global_position) > 3.5:
+		return "piaraan tidak mengikuti (%.1f m)" % w.pet_node.global_position.distance_to(p.global_position)
+	w.pet_action()
+	if int(GameState.pet["love"]) != 1 or int(GameState.counters.get("elus", 0)) < 1:
+		return "mengelus piaraan tidak tercatat"
+	await wait(1.2)
+	if not w.can_ride() or w.ride_label() != "Panggil":
+		return "tombol kuda tidak muncul"
+	w.ride_button()
+	for i in 30:
+		await wait(0.2)
+		if w.ride_label() == "Naik":
+			break
+	if w.ride_label() != "Naik":
+		return "kuda tidak datang saat dipanggil"
+	w.ride_button()
+	p.cam_yaw = -PI / 2
+	var h0: Vector3 = p.global_position
+	touch(0, joy, true)
+	drag(0, joy + Vector2(0, -90), Vector2(0, -90))
+	await wait(1.6)
+	touch(0, joy, false)
+	if p.mount == null or p.global_position.distance_to(h0) < 9.0:
+		return "menunggang terlalu lambat (%.1f m)" % p.global_position.distance_to(h0)
+	w.enter_room("rumah")
+	await wait(0.4)
+	if p.mount != null or w.inside != "rumah" or w.can_ride():
+		return "kuda ikut masuk rumah"
+	w.exit_room()
+	await wait(0.4)
+	# 13. festival: warga berkumpul, tiga lomba bisa dimainkan sampai habis
+	GameState.day = 13
+	GameState.hour = 10.0
+	for id in w.npcs:
+		w.npcs[id].reset_day()
+	await wait(1.0)
+	if not w.festival_marker.visible or w.npcs["togar"].global_position.distance_to(w.at(-10, 10)) > 8.0:
+		return "warga jauh tidak datang ke festival"
+	await put(-10, 13.2, PI)
+	w.use_festival()
+	ui.close_dialogue()
+	for fid in ["f_bunga", "f_panas", "f_lomba"]:
+		w.start_game(fid)
+		var g: MiniGame = w.game
+		g.t = 1.0
+		touch(6, Vector2(300, 300), true)
+		if g.state != "main" or not ui.blocks_game():
+			return "lomba %s tidak mulai" % fid
+		var guard := 0
+		while g.state == "main" and guard < 4000:
+			guard += 1
+			match g.kind:
+				"tangkap":
+					var best := 0.5
+					var by := -1.0
+					for th in g._things:
+						if th[1] > by and th[1] < 0.8 and th[3] != "batu":
+							by = th[1]
+							best = th[0]
+					g._x = best
+				"kentongan":
+					for nn in g._things:
+						if nn[2] == 0 and absf(nn[0] - g.t) < 0.03:
+							g._strike(nn[1])
+				"karung":
+					if guard % 8 == 0:
+						g._hop_side((guard / 8) % 2)
+			g._process(0.02)
+		if g.state != "hasil" or g.medal < 2:
+			return "lomba %s tidak bisa dimenangkan (nilai %d, medali %d)" % [fid, g.score, g.medal]
+		g.t = 1.0
+		touch(6, Vector2(300, 300), true)
+		await wait(0.1)
+		if w.cutscene != "" or p.frozen:
+			return "layar terkunci setelah lomba %s" % fid
+	if not GameState.flags.has("main_lomba") or int(GameState.counters.get("medali", 0)) < 3:
+		return "hadiah lomba tidak tercatat"
+	GameState.day = 14
+	await wait(0.5)
+	if w.festival_marker.visible:
+		return "hiasan festival tidak dibereskan"
 	print("PLAY OK: sentuhan, bertani, menebang, memancing, dialog, dan jalur warga")
 	return ""

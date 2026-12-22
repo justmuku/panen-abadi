@@ -105,7 +105,7 @@ func _solve(q: Dictionary, world: Node) -> String:
 			for i in int(q["count"]):
 				GameState.flags["fk_%d" % i] = true
 		"flag":
-			if t in ["bought_seed", "slept", "axe_t2", "pick_t2", "menang_lomba", "anak_lahir", "masuk_rumah", "ganti_cat"]:
+			if t in ["bought_seed", "slept", "axe_t2", "pick_t2", "menang_lomba", "anak_lahir", "masuk_rumah", "ganti_cat", "punya_piaraan", "punya_kuda", "main_lomba"]:
 				GameState.flags[t] = true
 			else:
 				return "%s: flag %s tidak pernah dipasang" % [qid, t]

@@ -10,7 +10,7 @@ const POS := [Vector3(0, 0.72, 0), Vector3(0, 0.82, 0), Vector3(0, 1.17, 0),
 	Vector3(0.095, 0.72, 0), Vector3(0.1, 0.4, 0), Vector3(-0.095, 0.72, 0), Vector3(-0.1, 0.4, 0),
 	Vector3(0, 1.39, 0.2), Vector3(0, 0.74, 0)]
 const ACT_TIME := {"hoe": 0.75, "chop": 0.65, "mine": 0.7, "water": 0.9, "plant": 0.7, "harvest": 0.75, "wave": 1.3,
-	"cast": 0.8, "eat": 1.0, "give": 0.9, "cheer": 1.4, "talk": 1.6}
+	"cast": 0.8, "eat": 1.0, "give": 0.9, "cheer": 1.4, "talk": 1.6, "joget": 2.3, "elus": 1.2}
 const ACT_TOOL := {"hoe": "cangkul", "chop": "kapak", "mine": "linggis", "water": "kaleng", "cast": "pancing"}
 
 var skel: Skeleton3D
@@ -21,6 +21,7 @@ var speed := 0.0            # m/dtk, dipakai siklus langkah
 var airborne := false
 var fishing := false
 var sitting := false
+var mounted := false
 var carry := ""             # alat yang tampak di tangan
 var phase := 0.0
 var _t := 0.0
@@ -395,6 +396,17 @@ func _process(delta: float) -> void:
 		rot[FORE_R] = Vector3(-0.35, 0, 0)
 		rot[SKIRT] = Vector3(-0.9, 0, 0)
 		hip_y = -0.34
+	if mounted:
+		rot[LEG_L] = Vector3(-0.95, 0.1, 0.62)
+		rot[LEG_R] = Vector3(-0.95, -0.1, -0.62)
+		rot[SHIN_L] = Vector3(0.95, 0, -0.3)
+		rot[SHIN_R] = Vector3(0.95, 0, 0.3)
+		rot[ARM_L] = Vector3(-0.75, -0.2, 0.05)
+		rot[ARM_R] = Vector3(-0.75, 0.2, -0.05)
+		rot[FORE_L] = Vector3(-0.6, 0, 0)
+		rot[FORE_R] = Vector3(-0.6, 0, 0)
+		rot[SPINE] = Vector3(0.1, 0, 0)
+		rot[SKIRT] = Vector3(-0.5, 0, 0)
 	if fishing and _act == "":
 		rot[ARM_R] = Vector3(-0.85, 0.25, 0)
 		rot[FORE_R] = Vector3(-0.45 + sin(_t * 1.5) * 0.03, 0, 0)
@@ -512,6 +524,28 @@ func _apply_act(id: String, t: float, rot: Array) -> float:
 			rot[FORE_R] = Vector3(-0.3, 0, 0)
 			rot[FORE_L] = Vector3(-0.3, 0, 0)
 			rot[SPINE] = Vector3(0.15 * env, 0, 0)
+		"joget":
+			var s := sin(t * TAU * 3.0)
+			var e := smoothstep(0.0, 0.1, t) * (1.0 - smoothstep(0.9, 1.0, t))
+			rot[HIPS] = Vector3(0, s * 0.35 * e, s * 0.14 * e)
+			rot[SPINE] = Vector3(0.05, -s * 0.3 * e, -s * 0.12 * e)
+			rot[ARM_R] = Vector3(-1.1 * e, 0.2, (-0.6 - s * 0.5) * e)
+			rot[ARM_L] = Vector3(-1.1 * e, -0.2, (0.6 - s * 0.5) * e)
+			rot[FORE_R] = Vector3(-1.2 * e + s * 0.3, 0, 0)
+			rot[FORE_L] = Vector3(-1.2 * e - s * 0.3, 0, 0)
+			rot[LEG_L] = Vector3(-maxf(0.0, s) * 0.5 * e, 0, 0.05)
+			rot[SHIN_L] = Vector3(maxf(0.0, s) * 0.8 * e, 0, 0)
+			rot[LEG_R] = Vector3(-maxf(0.0, -s) * 0.5 * e, 0, -0.05)
+			rot[SHIN_R] = Vector3(maxf(0.0, -s) * 0.8 * e, 0, 0)
+			return absf(s) * 0.05 * e
+		"elus":
+			rot[SPINE] = Vector3(0.7 * env, 0, 0)
+			rot[LEG_L] = Vector3(-1.3 * env, 0, 0)
+			rot[SHIN_L] = Vector3(1.8 * env, 0, 0)
+			rot[LEG_R] = Vector3(-0.6 * env, 0, 0)
+			rot[SHIN_R] = Vector3(1.7 * env, 0, 0)
+			rot[ARM_R] = Vector3(-0.9 * env, sin(t * 20.0) * 0.25 * env, 0)
+			return -0.24 * env
 		"cheer":
 			var j := absf(sin(t * PI * 3.0))
 			rot[ARM_R] = Vector3(-0.2, 0, -2.6 * env)

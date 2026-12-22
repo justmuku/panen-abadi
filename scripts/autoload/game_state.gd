@@ -50,6 +50,8 @@ var played_seconds := 0.0
 var quest_base := {}         # id misi -> salinan penghitung saat misi dimulai
 var quest_talked := {}       # id misi -> [npc]
 var tracked := ""            # misi yang diikuti panah
+var pet := {}                # {k: jenis, n: nama, love: 0..10}
+var horse := {}              # {n: nama}
 var daily := {}              # catatan yang dihapus tiap hari
 
 # --- Bersama (dunia, sinkron di multiplayer) ---
@@ -189,6 +191,7 @@ func new_day_local() -> void:
 		counters["harvest_season"] = 0
 	_recover_energy()
 	_collect_animals()
+	_pet_gift()
 	_check_marriage_child()
 	check_quests()
 
@@ -237,6 +240,15 @@ func _collect_animals() -> void:
 	if cows > 0 and cows_fed:
 		add_item("susu", cows)
 		notify("Susu segar x%d!" % cows, Color(0.95, 0.95, 1.0))
+
+## Piaraan yang sayang kadang membawa oleh-oleh di pagi hari
+func _pet_gift() -> void:
+	if pet.is_empty() or randf() > 0.08 * float(pet.get("love", 0)):
+		return
+	var cat: bool = str(pet["k"]).begins_with("kucing")
+	var g: String = (["teri", "mujair", "herbal", "kerang"] if cat else ["kayu", "jamur", "beri", "besi"]).pick_random()
+	add_item(g, 1)
+	notify("%s membawakanmu %s!" % [pet["n"], Content.item_name(g)], Color(1.0, 0.9, 0.7))
 
 func _check_marriage_child() -> void:
 	if spouse != "" and menikah_hari > 0 and not flags.has("anak_lahir") and day - menikah_hari >= 30:
@@ -762,6 +774,8 @@ func new_game(p_name: String, p_seed: int = 0) -> void:
 	quest_talked = {}
 	tracked = ""
 	daily = {}
+	pet = {}
+	horse = {}
 	quests_done = []
 	counters = {}
 	friendships = {}
@@ -822,7 +836,7 @@ func serialize_local() -> Dictionary:
 		"qa": quests_active, "qd": quests_done, "counters": counters,
 		"friend": friendships, "flags": flags, "bundles": bundles,
 		"spouse": spouse, "menikah": menikah_hari,
-		"played": played_seconds, "qb": quest_base, "qt": quest_talked, "track": tracked, "daily": daily,
+		"played": played_seconds, "qb": quest_base, "qt": quest_talked, "track": tracked, "daily": daily, "pet": pet, "horse": horse,
 	}
 
 func apply_local(d: Dictionary) -> void:
@@ -850,6 +864,8 @@ func apply_local(d: Dictionary) -> void:
 	quest_talked = _fix_dict(d.get("qt", {}))
 	tracked = str(d.get("track", ""))
 	daily = _fix_dict(d.get("daily", {}))
+	pet = _fix_dict(d.get("pet", {}))
+	horse = _fix_dict(d.get("horse", {}))
 	money_changed.emit(money)
 	energy_changed.emit(energy)
 	inventory_changed.emit()

@@ -24,6 +24,8 @@ const CHAPTERS := {
 	12: ["Hutan Pinus", "Jauh di barat laut, melewati kuil, ada asap tipis di antara pinus. Seseorang menghitung pohon di sana, satu per satu, dan belum pernah selesai."],
 	13: ["Pulau Kelapa", "Dari mercusuar yang menyala lagi, terlihat titik gelap di tengah laut. Pak Jaya memandangnya lama. \"Dulu ada orang di sana,\" katanya. \"Berisik sekali.\""],
 	14: ["Rumah yang Hidup", "Rumah Kakek terlalu lama kosong. Paku-pakunya kesepian, lantainya berderit memanggil. Sudah waktunya rumah itu punya cerita lagi."],
+	15: ["Kawan Berkaki Empat", "Setiap sore ada bunyi langkah kecil di belakang kandang Yanto. Terlalu ringan untuk sapi, terlalu sopan untuk ayam."],
+	16: ["Alun-Alun Menari", "Hari ke-13 dan ke-20 tiap musim, seluruh desa berkumpul di alun-alun. Katanya dulu Kakek Surya selalu kalah balap karung, dan selalu tertawa paling keras."],
 	11: ["Kisah Cinta", "Cerita ini berjalan dengan iramanya sendiri. Tidak perlu buru-buru."],
 	0: ["Cerita Warga", "Permintaan kecil dari tetangga."],
 }
@@ -167,6 +169,19 @@ const Q := [
 	["r03", 14, "Letak yang Pas", "Pasang 3 perabot di rumahmu lewat meja kerja.", "count", "furni_placed", 3, "bima", ["r02"], 400, {"fr_tanaman": 1}, {"total": true}],
 	["r04", 14, "Warna Baru", "Ganti warna dinding atau lantai rumahmu.", "flag", "ganti_cat", 1, "siti", ["r03"], 300, {"fr_karpet": 1}, {"say": [["siti", "Dulu dindingnya hijau. Surya mengecatnya sendiri, sekalian dengan kucing tetangga. Tidak sengaja."]]}],
 	["r05", 14, "Papan Ketiga", "Pasang total 8 perabot supaya rumahmu terasa penuh.", "count", "nyaman", 8, "siti", ["r04"], 900, {"fr_goyang": 1}, {"total": true, "energy": 10, "say": [["siti", "Kudengar lantai rumahmu masih berderit di papan ketiga. Jangan diperbaiki, ya."], ["siti", "Itu cara rumah mengatakan ada yang pulang."]]}],
+
+	# ================= KAWAN BERKAKI EMPAT (bebas) =================
+	["u01", 15, "Langkah Kecil", "Tanyakan suara di belakang kandang pada Yanto.", "talk", "yanto", 1, "yanto", ["d04"], 100, {}, {"say": [["yanto", "Ssst. Jangan bilang ayamku. Aku menampung beberapa kucing dan anjing. Mereka datang sendiri, sungguh."], ["yanto", "Kalau kau mau mengajak satu pulang, pilih yang menatapmu paling lama. Atau yang paling pura-pura tidak peduli."]]}],
+	["u02", 15, "Yang Memilihmu", "Adopsi seekor kucing atau anjing dari Yanto.", "flag", "punya_piaraan", 1, "yanto", ["u01"], 200, {}, {}],
+	["u03", 15, "Garuk di Sini", "Elus piaraanmu 5 kali.", "count", "elus", 5, "yanto", ["u02"], 400, {"fr_boneka": 1}, {"say": [["yanto", "Dia tidur di sepatumu sekarang? Selamat. Itu upacara penerimaan resmi."]]}],
+	["u04", 15, "Penghuni Kandang Kosong", "Yanto kedatangan seekor kuda. Bawa 25 Kayu dan 15 Batu untuk memperbaiki palungnya.", "deliver", {"kayu": 25, "batu": 15}, 1, "yanto", ["u02", "q13"], 700, {}, {"to": "yanto", "say": [["yanto", "Palungnya kokoh! Kuda ini datang sendiri tiga malam berturut-turut. Kurasa ia mencari orang yang sering jalan jauh."], ["yanto", "Kau orangnya. Biayanya cuma untuk pelana dan wortel."]]}],
+	["u05", 15, "Pelana Merah", "Ambil kuda itu dari Yanto (4000g).", "flag", "punya_kuda", 1, "yanto", ["u04"], 500, {"wortel": 3}, {}],
+	["u06", 15, "Angin di Telinga", "Tunggangi kudamu sejauh 1.000 meter.", "count", "kuda_m", 1000, "yanto", ["u05"], 1500, {}, {"energy": 10, "say": [["yanto", "Lihat pipimu, merah semua! Kuda itu juga tersenyum. Kuda bisa tersenyum. Aku sudah riset."]]}],
+
+	# ================= FESTIVAL (bebas) =================
+	["v01", 16, "Undangan Terbuka", "Ikut satu lomba saat festival di alun-alun (hari ke-13 atau ke-20 tiap musim, jam 9 sampai 20).", "flag", "main_lomba", 1, "tejo", ["q11"], 500, {}, {"say": [["tejo", "Kamu ikut! Aku tadi teriak namamu sampai suaraku habis. Ini juga lagi teriak, kok. Tidak kedengaran, ya?"]]}],
+	["v02", 16, "Dinding Medali", "Kumpulkan 4 medali dari lomba festival.", "count", "medali", 4, "tejo", ["v01"], 1800, {"kue": 2}, {}],
+	["v03", 16, "Juara Tiga Lomba", "Raih medali emas di ketiga lomba: Hujan Hadiah, Tabuh Kentongan, dan Balap Karung.", "counts", {"emas_tangkap": 1, "emas_kentongan": 1, "emas_karung": 1}, 1, "kadir", ["v02"], 5000, {}, {"energy": 10, "total": true, "say": [["kadir", "Tiga emas. Kakekmu ikut empat puluh tahun dan tidak pernah dapat satu pun."], ["kadir", "Katanya itu disengaja, supaya selalu ada alasan untuk ikut lagi tahun depan."]]}],
 
 	# ================= CERITA WARGA =================
 	["s_se1", 0, "Rumah untuk Musang", "Sekar butuh 20 Kayu untuk kotak sarang.", "deliver", {"kayu": 20}, 1, "sekar", ["w02"], 600, {}, {"to": "sekar", "hearts": 1, "say": [["sekar", "Musangnya sudah pindah masuk sebelum pakunya kering. Tidak sopan. Aku senang."]]}],

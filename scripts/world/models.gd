@@ -831,6 +831,36 @@ static func _prop(id: String) -> ArrayMesh:
 			k.tube([[Vector3(0, -0.5, 0), 0.5, 0.5, Color(0.85, 0.7, 0.36)], [Vector3(0, 0.5, 0), 0.5, 0.5, Color(0.92, 0.77, 0.42)]], 13)
 			k.cyl(Vector3(0, 0.5, 0), 0.32, 0.32, 0.012, Color(0.78, 0.62, 0.3), 12)
 			k.cyl(Vector3(0, -0.51, 0), 0.32, 0.32, 0.012, Color(0.78, 0.62, 0.3), 12)
+		"umbul0", "umbul1", "umbul2":
+			var uc: Color = [Color(0.93, 0.36, 0.32), Color(0.98, 0.76, 0.3), Color(0.32, 0.62, 0.72)][int(id.substr(5))]
+			k.rod(Vector3.ZERO, Vector3(0, 3.4, 0), 0.05, 0.035, Color(0.78, 0.66, 0.4), 6)
+			var pr := Vector3(0, 3.4, 0)
+			for i in 5:
+				var nx := Vector3(0.16 * (i + 1) + 0.03 * i * i, 3.4 + 0.42 * (i + 1) - 0.09 * i * i, 0)
+				k.rod(pr, nx, 0.03, 0.02, Color(0.78, 0.66, 0.4), 5)
+				pr = nx
+			for i in 7:
+				var y := 3.7 - i * 0.44
+				k.sway = 0.12 + 0.09 * i
+				k.sheet(Vector3(0.06, y - 0.44, 0), Vector3(0.62 - i * 0.05, y - 0.5, 0), Vector3(0.66 - i * 0.05, y, 0), Vector3(0.06, y, 0), uc if i % 2 == 0 else uc.lightened(0.45))
+			k.sway = 0.0
+		"panggung":
+			k.box(Vector3(0, 0.25, 0), Vector3(4.6, 0.5, 2.6), WOOD)
+			for i in 10:
+				k.box(Vector3(-2.07 + i * 0.46, 0.52, 0), Vector3(0.44, 0.05, 2.6), k.vary(WOOD_L, 0.04))
+			for x in [-2.1, 2.1]:
+				k.rod(Vector3(x, 0.5, -1.1), Vector3(x, 3.3, -1.1), 0.08, 0.07, WOOD_D)
+			k.box(Vector3(0, 3.2, -1.1), Vector3(4.6, 0.5, 0.1), Color(0.93, 0.36, 0.32))
+			for i in 9:
+				k.box(Vector3(-2.0 + i * 0.5, 2.88, -1.08), Vector3(0.36, 0.24, 0.05), Color(0.98, 0.8, 0.35) if i % 2 else Color(0.96, 0.92, 0.82), 0.2)
+			k.rod(Vector3(-0.75, 0.5, -0.5), Vector3(-0.75, 2.0, -0.5), 0.06, 0.06, WOOD_D)
+			k.rod(Vector3(0.75, 0.5, -0.5), Vector3(0.75, 2.0, -0.5), 0.06, 0.06, WOOD_D)
+			k.rod(Vector3(-0.9, 2.0, -0.5), Vector3(0.9, 2.0, -0.5), 0.07, 0.07, WOOD_D)
+			k.ball(Vector3(0, 1.3, -0.5), Vector3(0.55, 0.55, 0.09), Color(0.85, 0.62, 0.25), 8, 18)
+			k.ball(Vector3(0, 1.3, -0.4), Vector3(0.14, 0.14, 0.08), Color(0.95, 0.75, 0.35), 6, 12)
+			for i in 6:
+				k.cyl(Vector3(-1.9 + (i % 3) * 0.3, 0.55, 0.5 + (i / 3) * 0.36), 0.12, 0.13, 0.2, Color(0.86, 0.64, 0.28), 10)
+			k.rod(Vector3(1.35, 0.85, 0.45), Vector3(2.0, 0.85, 0.45), 0.2, 0.17, Color(0.55, 0.32, 0.18), 11)
 		"moss_rock":
 			k.ball(Vector3(0, 0.5, 0), Vector3(0.95, 0.85, 0.85), Color(0.6, 0.59, 0.57), 6, 9, 0.16, 0.3, true)
 			k.ball(Vector3(0.75, 0.2, 0.35), Vector3(0.5, 0.42, 0.45), Color(0.56, 0.55, 0.54), 5, 7, 0.15, 0.3, true)

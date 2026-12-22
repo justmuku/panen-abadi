@@ -109,6 +109,9 @@ func _ready() -> void:
 	ui = UIScript.new()
 	add_child(ui)
 	GameState.season_changed.connect(_on_season)
+	MultiplayerManager.players_changed.connect(func():
+		if is_inside_tree():
+			get_tree().create_timer(1.2).timeout.connect(_announce))
 	GameState.day_started.connect(_on_day)
 	GameState.quests_changed.connect(_on_quests)
 	_apply_season()
@@ -563,6 +566,7 @@ func sail(to_isle: bool) -> void:
 	var lp := local_player()
 	if cutscene != "" or lp == null:
 		return
+	dismount()
 	cutscene = "sail"
 	ui._sync_block()
 	var a := Vector3(20.6, Terrain.WATER_Y - 0.05, 116.5)
@@ -658,7 +662,14 @@ func _build_village() -> void:
 	festival_marker.position = at(-10, 10)
 	for i in 4:
 		festival_marker.add_child(Models.node(Models.prop("lantern_row"), Vector3(sin(i * PI / 2) * 6.5, 0, cos(i * PI / 2) * 6.5), i * PI / 2))
+	for i in 10:
+		var a := TAU * (i + 0.5) / 10.0
+		festival_marker.add_child(Models.node(Models.prop("umbul%d" % (i % 3)), Vector3(cos(a) * 10.5, 0, sin(a) * 10.5), -a))
+	festival_marker.add_child(Models.node(Models.prop("panggung"), Vector3(0, 0, -8.6)))
+	_static_box(festival_marker, Vector3(0, 0.6, -8.6), Vector3(4.6, 1.2, 2.6), 0.0, 2)
+	festival_marker.visible = false
 	add_child(festival_marker)
+	_solid(festival_marker, false)
 	_house_node = Node3D.new()
 	add_child(_house_node)
 
@@ -1213,6 +1224,9 @@ func add_player(id: int, display: String, local: bool) -> PlayerActor:
 
 func remove_player(id: int) -> void:
 	var n := players_root.get_node_or_null(str(id))
+	for c in others.get(id, {}).values():
+		c.queue_free()
+	others.erase(id)
 	if n:
 		n.queue_free()
 
@@ -1406,6 +1420,112 @@ func _soundscape(lp: PlayerActor) -> void:
 			if not q[0].is_empty():
 				Suara.at(q[1], (q[0].pick_random() as Node3D).global_position.distance_to(p), 24.0, -4.0)
 
+# ---------------------------------------------------------------------------
+# Piaraan & kuda
+# ---------------------------------------------------------------------------
+var pet_node: Critter
+var horse_node: Critter
+var others := {}           # pemain lain -> {pet, horse}
+var _ride_from := Vector3.ZERO
+
+func _critter(k: String, p: Vector3) -> Critter:
+	var c := Critter.new()
+	c.setup(k, self)
+	c.position = p
+	add_child(c)
+	return c
+
+func _sync_animals(lp: PlayerActor) -> void:
+	if not GameState.pet.is_empty() and (pet_node == null or pet_node.kind != str(GameState.pet["k"])):
+		if pet_node:
+			pet_node.queue_free()
+		pet_node = _critter(str(GameState.pet["k"]), lp.global_position - lp.facing())
+		pet_node.follow = lp
+		_announce()
+	if not GameState.horse.is_empty() and horse_node == null:
+		horse_node = _critter("kuda", at(78.5, 57.5))
+		horse_node.rotation.y = 0.4
+	if horse_node and horse_node.follow == lp and horse_node.global_position.distance_to(lp.global_position) < 3.4:
+		horse_node.follow = null
+	if horse_node and lp.mount == null and horse_node.follow == null:
+		horse_node.speed = 0.0
+	if lp.mount:
+		var d := lp.global_position.distance_to(_ride_from)
+		if d < 40.0:
+			GameState.counters["kuda_m"] = int(GameState.counters.get("kuda_m", 0)) + roundi(d)
+		_ride_from = lp.global_position
+		if randf() < 0.1:
+			GameState.check_quests()
+
+func can_ride() -> bool:
+	var lp := local_player()
+	return horse_node != null and inside == "" and cutscene == "" and fishing.is_empty() and placing.is_empty() and lp != null and lp.carrier == null and not _on_isle(lp.global_position)
+
+func ride_label() -> String:
+	var lp := local_player()
+	if lp.mount:
+		return "Turun"
+	return "Naik" if horse_node.global_position.distance_to(lp.global_position) < 3.6 else "Panggil"
+
+func ride_button() -> void:
+	var lp := local_player()
+	if not can_ride() or lp.busy > 0.0:
+		return
+	match ride_label():
+		"Turun": dismount()
+		"Naik":
+			horse_node.follow = null
+			lp.mount = horse_node
+			_ride_from = lp.global_position
+			Suara.sfx("kuda", -5.0)
+			_announce()
+		_:
+			Suara.sfx("peluit", -4.0)
+			lp.rig.act("wave")
+			if horse_node.global_position.distance_to(lp.global_position) > 30.0:
+				# muncul dari arah belakang kamera, lalu berlari mendekat
+				var back := Vector3(sin(lp.cam_yaw), 0, cos(lp.cam_yaw))
+				for a in [0.0, 0.7, -0.7, 1.5, -1.5, 2.6]:
+					var p := lp.global_position + back.rotated(Vector3.UP, a) * 15.0
+					if not terrain.is_water(p.x, p.z) and terrain.slope(p.x, p.z) < 0.7:
+						horse_node.global_position = at(p.x, p.z)
+						break
+			horse_node.follow = lp
+
+func dismount() -> void:
+	var lp := local_player()
+	if lp == null or lp.mount == null:
+		return
+	var h := lp.mount
+	lp.mount = null
+	h.speed = 0.0
+	var side := lp.facing().rotated(Vector3.UP, PI * 0.5) * 1.25
+	for s in [1.0, -1.0]:
+		var p: Vector3 = lp.global_position + side * s
+		if not terrain.is_water(p.x, p.z):
+			lp.global_position = Vector3(p.x, maxf(terrain.floor_y(p.x, p.z), lp.global_position.y) + 0.05, p.z)
+			break
+	_announce()
+
+func pet_action() -> void:
+	var lp := local_player()
+	lp.busy = 1.1
+	lp.face_to(pet_node.global_position)
+	lp.rig.act("elus")
+	pet_node.pet()
+	Suara.sfx(pet_node.base, -5.0)
+	burst(pet_node.global_position + Vector3(0, 0.7, 0), Color(1, 0.5, 0.62), 7, 1.3)
+	GameState.bump("elus", 1)
+	if not GameState.daily.has("elus"):
+		GameState.daily["elus"] = true
+		GameState.pet["love"] = mini(10, int(GameState.pet.get("love", 0)) + 1)
+		GameState.notify("%s makin sayang padamu." % GameState.pet["n"], Color(1, 0.75, 0.82))
+
+## Beri tahu pemain lain soal piaraan dan kuda kita
+func _announce() -> void:
+	if MultiplayerManager.is_online() and local_player():
+		MultiplayerManager.do_action("kawan", {"p": local_player().peer_id, "k": str(GameState.pet.get("k", "")), "r": 1 if local_player().mount else 0})
+
 func _slow_update(lp: PlayerActor) -> void:
 	var w := GameState.weather_kind()
 	for q in [[rain, "rain"], [snow, "snow"]]:
@@ -1413,7 +1533,10 @@ func _slow_update(lp: PlayerActor) -> void:
 		if q[0].emitting != on:
 			q[0].emitting = on
 			q[0].visible = on
-	festival_marker.visible = not GameState.current_festivals().is_empty()
+	var fest := not GameState.current_festivals().is_empty()
+	if festival_marker.visible != fest:
+		festival_marker.visible = fest
+		_solid(festival_marker, fest)
 	var dark := GameState.hour >= 18.6 or GameState.hour < 5.5
 	for f in fireflies:
 		var near: bool = lp != null and f.global_position.distance_to(lp.global_position) < 55.0
@@ -1428,6 +1551,7 @@ func _slow_update(lp: PlayerActor) -> void:
 	if lp == null:
 		return
 	_soundscape(lp)
+	_sync_animals(lp)
 	# misi kunjungan
 	for qid in GameState.quests_active.duplicate():
 		var q := Story.def(str(qid))
@@ -1523,7 +1647,9 @@ func _quest_spot() -> Variant:
 				"bought_seed": return at(-32, 0)
 				"slept": return at(62, 66.5)
 				"axe_t2", "pick_t2": return npc_spot("arif")
-				"menang_lomba": return at(-10, 10)
+				"menang_lomba", "main_lomba": return at(-10, 10)
+				"punya_piaraan", "punya_kuda": return npc_spot("yanto")
+				"masuk_rumah", "ganti_cat": return at(62, 66.5)
 		"own", "chickens": return at(-32, 0) if q["id"] != "q24" else null
 		"cows": return npc_spot("yanto")
 		"house": return at(62, 66.5)
@@ -1598,6 +1724,9 @@ func _on_day(_d: int) -> void:
 	_refresh_all_visuals()
 	for id in npcs:
 		npcs[id].reset_day()
+	if horse_node and (local_player() == null or local_player().mount == null):
+		horse_node.follow = null
+		horse_node.global_position = at(78.5, 57.5)
 
 func _on_quests() -> void:
 	for id in npcs:
@@ -1729,6 +1858,8 @@ func _find_target(lp: PlayerActor) -> Dictionary:
 		if decor_mode and m[0] in ["bed", "stove"]:
 			continue
 		consider.call(at(m[1].x, m[1].y), m[2], 0.5, {"kind": m[0], "label": m[3], "icon": m[4], "flat": true})
+	if lp.mount:
+		return best
 	for i in forage_nodes:
 		consider.call(forage_nodes[i][0].position, 1.9, 0.8, {"kind": "forage", "id": i, "label": "Petik", "icon": "hand", "rep": "y"})
 	for i in orchard.size():
@@ -1756,6 +1887,8 @@ func _find_target(lp: PlayerActor) -> Dictionary:
 			var w := me2 + f2.rotated(a) * 3.0
 			if terrain.is_water(w.x, w.y) and terrain.ground_y(w.x, w.y) < Terrain.WATER_Y - 0.15:
 				return {"kind": "fish", "label": "Pancing", "icon": "item:pancing", "pos": Vector3(w.x, Terrain.WATER_Y, w.y), "flat": true}
+	if best.is_empty() and pet_node and pet_node.global_position.distance_to(me) < 2.1:
+		return {"kind": "pet", "label": "Elus", "icon": "heart", "pos": pet_node.global_position}
 	return best
 
 func _seed_for_season(need_any: bool) -> String:
@@ -1820,6 +1953,7 @@ func do_action() -> void:
 		return
 	var id = target.get("id", 0)
 	var pos: Vector3 = target["pos"]
+	dismount()
 	match str(target["kind"]):
 		"npc": talk_to_npc(str(id))
 		"bin": open_bin_menu()
@@ -1834,6 +1968,7 @@ func do_action() -> void:
 		"decor": open_decor_menu()
 		"foto": ui.show_dialogue([["", "Foto Kakek Surya. Ia tertawa sambil memegang stroberi yang akarnya di atas."], ["", "Di bawah bingkai ada tulisan kecil: \"Meja ini belum selesai sampai semua kursinya terisi.\""]], [])
 		"place": drop_piece()
+		"pet": pet_action()
 		"lift": lift_piece(int(id))
 		"sit": sit_on(int(id))
 		"radio": use_radio()
@@ -2250,6 +2385,8 @@ func npc_choices(id: String) -> Array:
 	for sd in [["sekar", "w07", "benih_kopi", 90], ["nilam", "i06", "benih_nanas", 110]]:
 		if id == sd[0] and GameState.quests_done.has(sd[1]):
 			out.append({"text": "Beli 3 %s (%dg)" % [Content.item_name(sd[2]), sd[3] * 3], "cmd": "buy:%s:3:%d" % [sd[2], sd[3] * 3], "off": GameState.money < sd[3] * 3})
+	if id == "yanto" and GameState.quests_done.has("u01"):
+		out.append({"text": "Adopsi hewan", "cmd": "adopt"})
 	if id == "bima" and GameState.quests_done.has("q10"):
 		out.append({"text": "Lihat perabot rumah", "cmd": "furni"})
 	if id == "arif":
@@ -2333,6 +2470,7 @@ func room(id: String) -> Interior:
 	return rooms[id]
 
 func _fade(fn: Callable) -> void:
+	dismount()
 	cutscene = "pintu"
 	Suara.sfx("pintu", -5.0)
 	ui._sync_block()
@@ -2558,15 +2696,58 @@ func use_kuil() -> void:
 			{"text": "Persembahkan bunga", "cmd": "deliver_sunga", "off": not GameState.can_deliver_bundle("b_sunga")},
 			{"text": "Tutup", "cmd": "close"}])
 
+const FEST_GAME := {"f_bunga": ["tangkap", ["marigold", "mawar", "aster", "crocus"]], "f_panas": ["kentongan"], "f_lomba": ["karung"],
+	"f_salju": ["tangkap", ["kue", "sup", "roti", "madu"]], "f_tahun": ["kentongan"], "f_pasar": ["karung"]}
+const PRIZE := [50, 300, 800, 1500]
+var game: MiniGame
+
+func start_game(fid: String) -> void:
+	var gm: Array = FEST_GAME.get(fid, ["karung"])
+	game = MiniGame.new()
+	game.setup(gm[0], gm[1] if gm.size() > 1 else [])
+	game.finished.connect(_game_done)
+	cutscene = "lomba"
+	ui._sync_block()
+	ui.add_child(game)
+
+## Hadiah dibayar selisihnya kalau medali hari ini naik, jadi boleh mengulang sesukanya
+func _game_done(kind: String, score: int, medal: int) -> void:
+	cutscene = ""
+	game = null
+	ui._sync_block()
+	var old := int(GameState.daily.get("mg_" + kind, -1))
+	var pay: int = PRIZE[medal] - (PRIZE[old] if old >= 0 else 0)
+	GameState.daily["mg_" + kind] = maxi(old, medal)
+	GameState.flags["main_lomba"] = true
+	GameState.counters["skor_" + kind] = maxi(score, int(GameState.counters.get("skor_" + kind, 0)))
+	if pay > 0:
+		GameState.add_money(pay)
+		GameState.notify("%s! +%dg" % [MiniGame.MEDAL[medal], pay], Color(1.0, 0.9, 0.45))
+	if medal > 0 and old < medal:
+		GameState.bump("medali", 1)
+	if medal == 3:
+		if not GameState.flags.has("piala"):
+			GameState.flags["piala"] = true
+			GameState.add_item("fr_piala", 1)
+		if int(GameState.counters.get("emas_" + kind, 0)) == 0:
+			GameState.counters["emas_" + kind] = 1
+	local_player().rig.act("cheer" if medal > 0 else "wave")
+	for id in npcs:
+		if npcs[id].party():
+			npcs[id].rig.act("cheer")
+	GameState.check_quests()
+
 func use_festival() -> void:
 	var fs := GameState.current_festivals()
 	if fs.is_empty():
 		return
 	var f: Dictionary = fs[0]
+	var gm: Array = FEST_GAME.get(str(f["id"]), ["karung"])
+	var play := {"text": "Ikut lomba: %s" % MiniGame.INFO[gm[0]][0], "cmd": "lomba:" + str(f["id"]), "hot": true}
 	if GameState.flags.has("fdone_%s_%d_%d" % [f["id"], GameState.year(), GameState.season_idx()]):
-		ui.show_dialogue([[f["name"], "Kamu sudah ikut merayakan. Musiknya masih terdengar."]], [{"text": "Tutup", "cmd": "close"}])
+		ui.show_dialogue([[f["name"], "Kamu sudah ikut merayakan. Musiknya masih terdengar, dan lombanya masih dibuka."]], [play, {"text": "Tutup", "cmd": "close"}])
 		return
-	var ch: Array = []
+	var ch: Array = [play]
 	if str(f["id"]) == "f_lomba":
 		ch.append({"text": "Ikut lomba panen (panen musim ini: %d, butuh 25)" % int(GameState.counters.get("harvest_season", 0)), "cmd": "fest:f_lomba:win"})
 	ch.append({"text": "Ikut merayakan", "cmd": "fest:%s:fun" % f["id"]})
@@ -2585,6 +2766,8 @@ func handle_cmd(cmd: String) -> void:
 		"tools": _tool_menu()
 		"sleep": request_sleep()
 		"decor": ui.toggle_panel("decor")
+		"adopt": ui.toggle_panel("adopsi")
+		"lomba": start_game(a[1])
 		"furni": ui.toggle_panel("furni")
 		"decor_mode":
 			decor_mode = true
@@ -2704,6 +2887,7 @@ func host_sleep(reason: String = "") -> void:
 	if not fishing.is_empty():
 		stop_fishing("")
 	Suara.sfx("tidur")
+	dismount()
 	if ui and DisplayServer.get_name() != "headless":
 		await ui.fade_night(reason)
 	GameState.advance_day_from_host()
@@ -2768,6 +2952,28 @@ func apply_action(kind: String, payload: Dictionary) -> void:
 			_rebuild_house()
 			if rooms.has("rumah"):
 				_grow_room()
+		"kawan":
+			var pid := int(payload.get("p", 0))
+			var pn := players_root.get_node_or_null(str(pid)) as PlayerActor
+			if pn == null or pn.is_local:
+				return
+			var o: Dictionary = others.get(pid, {})
+			var pk := str(payload.get("k", ""))
+			if o.has("pet") and (pk == "" or o["pet"].kind != pk):
+				o["pet"].queue_free()
+				o.erase("pet")
+			if pk != "" and not o.has("pet") and Critter.KINDS.has(pk):
+				o["pet"] = _critter(pk, pn.global_position)
+				o["pet"].follow = pn
+			if int(payload.get("r", 0)) == 1:
+				if not o.has("horse"):
+					o["horse"] = _critter("kuda", pn.global_position)
+				o["horse"].visible = true
+				pn.mount = o["horse"]
+			elif o.has("horse"):
+				pn.mount = null
+				o["horse"].visible = false
+			others[pid] = o
 		"furni":
 			GameState.furni = (payload.get("l", []) as Array).duplicate(true)
 			GameState.wall_style = int(payload.get("w", 0))
