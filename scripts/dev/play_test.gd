@@ -309,11 +309,11 @@ func run(world: Node) -> String:
 	GameState.pet = {"k": "kucing_oren", "n": "Oyen", "love": 0}
 	GameState.horse = {"n": "Guntur"}
 	GameState.hour = 10.0
-	await put(20, 88, 0)
+	await put(20, 99.7, 0)   # jalan pantai: selalu bebas pohon dan batu
 	await wait(0.6)
 	if w.pet_node == null or w.horse_node == null:
 		return "piaraan atau kuda tidak muncul"
-	await put(26, 88, 0)
+	await put(26, 99.4, 0)
 	await wait(1.8)
 	if w.pet_node.global_position.distance_to(p.global_position) > 3.5:
 		return "piaraan tidak mengikuti (%.1f m)" % w.pet_node.global_position.distance_to(p.global_position)
@@ -338,7 +338,11 @@ func run(world: Node) -> String:
 	await wait(1.6)
 	touch(0, joy, false)
 	if p.mount == null or p.global_position.distance_to(h0) < 9.0:
-		return "menunggang terlalu lambat (%.1f m)" % p.global_position.distance_to(h0)
+		var dekat := []
+		for q in w.tree_pos + w.rock_pos:
+			if Vector2(q.x - p.global_position.x, q.z - p.global_position.z).length() < 2.0:
+				dekat.append(q)
+		return "menunggang terlalu lambat (%.1f m, di %s, halangan %s)" % [p.global_position.distance_to(h0), p.global_position, dekat]
 	w.enter_room("rumah")
 	await wait(0.4)
 	if p.mount != null or w.inside != "rumah" or w.can_ride():
