@@ -7,20 +7,26 @@ Dibangun dengan **Godot Engine 4.3** — dan otomatis menjadi **APK** setiap kal
 
 ---
 
-## ✨ Fitur (v2.0)
+## ✨ Fitur (v2.1)
 
 ### 📖 Cerita panjang
-- **10 bab utama** tentang tujuh halaman buku harian Kakek Surya, ditambah Kisah Cinta dan cerita warga: **113 misi**
-- **11 warga** dengan wajah, jadwal harian, kesukaan, dan cerita masing-masing. 5 di antaranya bisa dinikahi
+- **10 bab utama** tentang tujuh halaman buku harian Kakek Surya, ditambah 7 cerita bebas dan permintaan warga: **159 misi**
+- **14 warga** dengan wajah, jadwal harian, kesukaan, dan cerita masing-masing. 6 di antaranya bisa dinikahi
 - **Papan Pesanan** memberi 3 permintaan baru tiap pagi, tanpa akhir
 - 10 bundle Balai Desa, 6 festival, rumah 4 tingkat, anak
 
 ### 🌱 Kehidupan desa
-- 4 musim x 28 hari, **21 tanaman**, 3 lahan (kebun, lahan selatan, rumah kaca)
-- **Memancing** 10 jenis ikan di sungai dan laut
-- Ayam dan sapi, memasak 9 hidangan, memetik jamur, herbal, kerang, madu
+- 4 musim x 28 hari, **23 tanaman**, 3 lahan (kebun, lahan selatan, rumah kaca)
+- **Memancing** 16 jenis ikan di sungai, laut, danau, dan perairan pulau
+- Ayam dan sapi, memasak 12 hidangan, memetik jamur, herbal, kerang, madu
 - Tambang dua lapis, alat sampai level 3 (cangkul & penyiram bisa 9 petak sekaligus)
-- Peta: desa, pantai, mercusuar, kincir, hutan barat, kuil, tambang
+- Peta: desa, pantai, mercusuar, kincir, hutan barat, kuil, tambang, **hutan pinus dengan air terjun**, dan **Pulau Kelapa** yang dicapai naik perahu
+- **Rumah, toko, dan balai desa bisa dimasuki.** Rumah bisa dihias dengan 19 perabot, cat dinding, dan lantai
+- **Kucing, anjing, dan kuda** yang mengikutimu dan bisa ditunggangi
+- Festival dengan **tiga lomba**: Hujan Hadiah, Tabuh Kentongan, Balap Karung
+
+### 🎵 Suara
+- 9 lagu, 6 suara alam, dan efek untuk hampir semua gerakan. Semuanya dibuat lewat kode di `alat/buat_suara.py`
 
 ### 🎨 Tampilan
 - Semua model dirakit lewat kode, tanpa file model besar. Lihat `scripts/world/models.gd`
@@ -30,7 +36,7 @@ Dibangun dengan **Godot Engine 4.3** — dan otomatis menjadi **APK** setiap kal
 
 ### 🌐 Main bareng tanpa server
 - Host membuka room dan membagikan **kode 12 karakter**. ENet P2P + UPnP
-- Semua pemain harus memakai versi yang sama (v2.0 tidak bisa masuk room v1.0)
+- Semua pemain harus memakai versi yang sama (v2.1 tidak bisa masuk room v2.0)
 
 ### 📱 Kontrol
 | Aksi | Sentuh | Keyboard |
@@ -121,6 +127,11 @@ scripts/
 ├── characters/character_rig.gd  # rangka, bentuk, dan animasi tokoh
 ├── world/mesh_kit.gd        # perakit bentuk 3D
 ├── world/models.gd          # pohon, rumah, tanaman, barang, hewan
+├── world/interior.gd        # ruangan dalam bangunan
+├── world/furni.gd           # perabot rumah
+├── world/critter.gd         # kucing, anjing, kuda
+├── autoload/suara.gd        # musik dan efek suara
+├── ui/minigame.gd           # lomba festival
 ├── world/terrain.gd         # medan, jalan, sungai, laut
 ├── world/world.gd           # penempatan, siang-malam, aksi pemain
 ├── ui/                      # kontrol sentuh, panel, ikon, menu

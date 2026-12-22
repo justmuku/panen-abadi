@@ -13,7 +13,7 @@ boot_splash/show_image=true
 boot_splash/bg_color=Color(0.086, 0.145, 0.078, 1)
 config/icon="res://icon.svg"
 config/quit_on_go_back=false
-config/version="2.0.0"
+config/version="2.1.0"
 
 [autoload]
 

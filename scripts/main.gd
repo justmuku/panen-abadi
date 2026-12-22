@@ -261,6 +261,21 @@ func _run_smoke() -> void:
 	var dec := MultiplayerManager.decode_code(code)
 	if not ok_save or not ok_load or GameState.count_item("kayu") != 10 or str(dec.get("ip", "")) != "203.0.113.7":
 		return _fail("simpan-muat / kode room")
+	# simpanan versi 2.0 (belum kenal perabot, piaraan, kuda, dan hutan baru) harus tetap terbuka
+	var sh := GameState.serialize_shared().duplicate(true)
+	var lo := GameState.serialize_local().duplicate(true)
+	for k in ["furni", "wall", "floor"]:
+		sh.erase(k)
+	for k in ["pet", "horse"]:
+		lo.erase(k)
+	for k in sh["trees"].keys():
+		if int(k) >= 235:
+			sh["trees"].erase(k)
+	GameState.apply_shared(sh)
+	GameState.apply_local(lo)
+	world._refresh_all_visuals()
+	if not GameState.furni.is_empty() or not GameState.pet.is_empty() or GameState.count_item("kayu") != 10:
+		return _fail("simpanan lama")
 	# pertumbuhan tanaman
 	GameState.plots["1"] = {"c": "kentang", "g": 4, "w": 1, "r": 0}
 	GameState.plots["2"] = {"c": "kentang", "g": 1, "w": 0, "r": 0}
@@ -338,6 +353,11 @@ func _run_host_smoke() -> void:
 		print("MPSMOKE HOST FAIL: petak dari teman tidak sampai")
 		get_tree().quit(1)
 		return
+	var kawan: Dictionary = {} if world.others.is_empty() else world.others.values()[0]
+	if not kawan.has("pet") or not kawan.has("horse") or GameState.furni.size() != 1:
+		print("MPSMOKE HOST FAIL: kuda, piaraan, atau perabot teman tidak sampai: %s %s" % [kawan, GameState.furni])
+		get_tree().quit(1)
+		return
 	print("MPSMOKE HOST OK players=", MultiplayerManager.players.size())
 	await get_tree().create_timer(1.5).timeout
 	get_tree().quit(0)
@@ -380,6 +400,15 @@ func _run_join_smoke(target: String) -> void:
 		get_tree().quit(1)
 		return
 	world._set_plot(7, {"c": "", "g": 0, "w": 0, "r": 0})
+	# kuda, piaraan, dan perabot joiner harus terlihat oleh host
+	GameState.pet = {"k": "anjing_belang", "n": "Domino", "love": 1}
+	GameState.horse = {"n": "Guntur"}
+	world._sync_animals(world.local_player())
+	world.local_player().mount = world.horse_node
+	world._announce()
+	GameState.furni = [["fr_meja", 0.0, 0.0, 0]]
+	world._send_furni()
+	await get_tree().create_timer(0.4).timeout
 	MultiplayerManager.send_chat("halo dari joiner")
 	# setelah host pergi, pemain harus kembali ke menu
 	t = 0.0

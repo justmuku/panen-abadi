@@ -28,6 +28,13 @@ func _ready() -> void:
 	if want("menu"):
 		await snap("menu", 1.5)
 	var t0 := Time.get_ticks_msec()
+	if want("lama"):
+		print("STAT lama ", GameState.load_game())
+		m.enter_world_existing()
+		await snap("lama", 3.0)
+		print("STAT lama hari %d kayu %d pohon %d misi %s" % [GameState.day, GameState.count_item("kayu"), GameState.trees.size(), GameState.quests_active])
+		get_tree().quit()
+		return
 	m.start_single("Muku")
 	print("STAT muat dunia %d ms" % (Time.get_ticks_msec() - t0))
 	var w = m.world
