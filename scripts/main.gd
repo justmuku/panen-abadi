@@ -178,7 +178,7 @@ func _run_host_smoke() -> void:
 	start_host("")
 	print("MPSMOKE: server up")
 	var box := [false]
-	var cb := func(_f, _t): box[0] = true
+	var cb := func(_f, t2): box[0] = box[0] or str(t2) == "halo dari joiner"   # bukan pesan sistem
 	MultiplayerManager.chat_received.connect(cb)
 	var t := 0.0
 	var joined := false
@@ -203,7 +203,13 @@ func _run_host_smoke() -> void:
 		print("MPSMOKE HOST FAIL: no chat received")
 		get_tree().quit(1)
 		return
+	# aksi teman harus sampai ke dunia host
+	if not GameState.plots.has("7"):
+		print("MPSMOKE HOST FAIL: petak dari teman tidak sampai")
+		get_tree().quit(1)
+		return
 	print("MPSMOKE HOST OK players=", MultiplayerManager.players.size())
+	await get_tree().create_timer(1.5).timeout
 	get_tree().quit(0)
 
 func _run_join_smoke(target: String) -> void:
@@ -238,7 +244,21 @@ func _run_join_smoke(target: String) -> void:
 		print("MPSMOKE JOIN FAIL: world not created")
 		get_tree().quit(1)
 		return
+	var n := MultiplayerManager.players.size()
+	if n < 2 or world.local_player() == null:
+		print("MPSMOKE JOIN FAIL: pemain cuma ", n)
+		get_tree().quit(1)
+		return
+	world._set_plot(7, {"c": "", "g": 0, "w": 0, "r": 0})
 	MultiplayerManager.send_chat("halo dari joiner")
-	await get_tree().create_timer(2.0).timeout
-	print("MPSMOKE JOIN OK day=%d players=%d" % [GameState.day, MultiplayerManager.players.size()])
+	# setelah host pergi, pemain harus kembali ke menu
+	t = 0.0
+	while t < 25.0 and world != null:
+		await get_tree().create_timer(0.5).timeout
+		t += 0.5
+	if world != null or menu == null:
+		print("MPSMOKE JOIN FAIL: tidak kembali ke menu saat host keluar")
+		get_tree().quit(1)
+		return
+	print("MPSMOKE JOIN OK players=%d" % n)
 	get_tree().quit(0)
