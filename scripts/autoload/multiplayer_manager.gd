@@ -22,6 +22,7 @@ var players: Dictionary = {}   # id(int) -> {name: String, ready: int}
 var current_account := ""
 var public_ip := ""
 var upnp_ok := false
+var _upnp_th: Thread
 
 func _ready() -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -247,8 +248,18 @@ func _is_private(ip: String) -> bool:
 	return ip.begins_with("10.") or ip.begins_with("192.168.") or ip.begins_with("172.")
 
 func _start_upnp() -> void:
-	var th := Thread.new()
-	th.start(_upnp_thread.bind(PORT))
+	_end_upnp()
+	_upnp_th = Thread.new()
+	_upnp_th.start(_upnp_thread.bind(PORT))
+
+## Pencarian router harus selesai dulu sebelum dibuang; kalau tidak, game crash saat ditutup
+func _end_upnp() -> void:
+	if _upnp_th and _upnp_th.is_started():
+		_upnp_th.wait_to_finish()
+	_upnp_th = null
+
+func _exit_tree() -> void:
+	_end_upnp()
 
 func _upnp_thread(port: int) -> void:
 	var ok := false
@@ -259,6 +270,8 @@ func _upnp_thread(port: int) -> void:
 	call_deferred("_upnp_done", ok)
 
 func _upnp_done(ok: bool) -> void:
+	if _upnp_th and not _upnp_th.is_alive():
+		_end_upnp()
 	upnp_ok = ok
 	if mode == "host":
 		if ok:
