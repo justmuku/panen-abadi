@@ -1,0 +1,23 @@
+name: uji-mp
+on: { push: { branches: [uji-mp] } }
+jobs:
+  uji:
+    runs-on: ubuntu-latest
+    container: { image: barichello/godot-ci:4.3 }
+    strategy: { fail-fast: false, matrix: { v: [lama, baru] } }
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: |
+          [ ${{ matrix.v }} = lama ] && cp uji_lama.gd scripts/autoload/multiplayer_manager.gd
+          rm uji_lama.gd; timeout 200 godot --headless --path . --import >/dev/null 2>&1 || true
+          bad=0
+          for r in $(seq 20); do
+            godot --headless --path . -- --smoke-host > /tmp/h.log 2>&1 & H=$!
+            for i in $(seq 100); do grep -q "server up" /tmp/h.log && break; sleep 0.2; done
+            timeout 90 godot --headless --path . -- --smoke-join 127.0.0.1:7777 > /tmp/j.log 2>&1; J=$?
+            Q=0; wait $H || Q=$?
+            echo "HASIL ${{ matrix.v }} $r host=$Q join=$J warn=$(grep -c 'without its completion' /tmp/h.log)"
+            [ $Q = 0 ] || { bad=$((bad+1)); tail -8 /tmp/h.log; }
+          done
+          echo "HASIL ${{ matrix.v }} TOTAL gagal=$bad"
