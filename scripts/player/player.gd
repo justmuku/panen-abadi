@@ -25,6 +25,8 @@ var name_label: Label3D
 var cam_yaw := 0.0
 var cam_pitch := 0.42
 var cam_dist := 5.6
+var carrier: Node3D              # perahu yang sedang dinaiki
+var sit := false
 var talk_to: Node3D              # lawan bicara: kamera pindah ke samping supaya keduanya terlihat
 var _talk_yaw := 0.0
 var _talk_mix := 0.0
@@ -205,6 +207,14 @@ func _process(delta: float) -> void:
 	cam.v_offset = cos(Time.get_ticks_msec() * 0.09) * _shake * 0.25 - 0.62 * tm
 
 func _physics_process(delta: float) -> void:
+	rig.sitting = sit
+	if is_local and carrier:
+		global_position = carrier.to_global(Vector3(0, 0.12, -0.55))
+		visual.rotation.y = carrier.rotation.y
+		rig.speed = 0.0
+		rig.airborne = false
+		_send_pos(delta)
+		return
 	if is_local:
 		_local_move(delta)
 		_send_pos(delta)

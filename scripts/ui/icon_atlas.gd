@@ -3,12 +3,13 @@ extends Node
 ## Ikon barang dan potret warga dipotret sekali dari model 3D aslinya.
 
 const CELL := 128
-const COLS := 10
+const COLS := 12
 const FACE := 256         # ukuran potret
 const FACE_GAP := 1.32    # jarak antartokoh; satu baris saja supaya badan tidak masuk potret lain
 static var _index := {}
 static var _vp: SubViewport
-static var _pvp: SubViewport
+static var _pvps: Array = []
+const FACE_ROW := 8       # tokoh per gambar, supaya lebarnya aman di semua GPU
 static var _cache := {}
 
 static func all_ids() -> Array:
@@ -43,23 +44,27 @@ func build_faces() -> void:
 	if Boot.failed("tokoh") > 1:
 		return
 	var np: Array = Content.NPCS.keys()
-	_pvp = _make_view(Vector2i(int(ceil(FACE * FACE_GAP)) * np.size(), FACE), 1)
-	for c in _pvp.get_children():
-		if c is Camera3D:
-			c.environment.ambient_light_energy = 1.05   # samakan terang wajah dengan di dunia
-		elif c is DirectionalLight3D:
-			c.light_energy = 1.7
+	var step := int(ceil(FACE * FACE_GAP))
 	for i in np.size():
+		var c := i % FACE_ROW
+		if c == 0:
+			var v := _make_view(Vector2i(step * FACE_ROW, FACE), 1)
+			_pvps.append(v)
+			for n in v.get_children():
+				if n is Camera3D:
+					n.environment.ambient_light_energy = 1.05   # samakan terang wajah dengan di dunia
+				elif n is DirectionalLight3D:
+					n.light_energy = 1.7
 		_index["npc_" + str(np[i])] = i
 		var rig := CharacterRig.new()
-		_pvp.add_child(rig)
+		_pvps[-1].add_child(rig)
 		var look: Dictionary = NPCActor.LOOKS[np[i]].duplicate()
 		look["scale"] = 1.0
 		rig.build(look)
 		rig.set_process(false)
 		rig.shade.visible = false
 		rig.scale = Vector3.ONE * 1.22
-		rig.position = Vector3((i + 0.5 - np.size() * 0.5) * ceil(FACE * FACE_GAP) / FACE, -1.72, 0)
+		rig.position = Vector3((c + 0.5 - FACE_ROW * 0.5) * step / float(FACE), -1.72, 0)
 		rig.rotation = Vector3(0.05, -0.28, 0)
 
 func _make_view(size: Vector2i, rows: int) -> SubViewport:
@@ -113,14 +118,14 @@ static func _plain(id: String) -> Texture2D:
 static func tex(id: String) -> Texture2D:
 	if _cache.has(id):
 		return _cache[id]
-	if not _index.has(id) or (_pvp if id.begins_with("npc_") else _vp) == null:
+	if not _index.has(id) or (_pvps.is_empty() if id.begins_with("npc_") else _vp == null):
 		return _plain(id)
 	var i: int = _index[id]
 	var a := AtlasTexture.new()
 	if id.begins_with("npc_"):
-		a.atlas = _pvp.get_texture()
+		a.atlas = _pvps[i / FACE_ROW].get_texture()
 		var step := int(ceil(FACE * FACE_GAP))
-		a.region = Rect2(i * step + (step - FACE) / 2, 0, FACE, FACE)
+		a.region = Rect2((i % FACE_ROW) * step + (step - FACE) / 2, 0, FACE, FACE)
 	else:
 		a.atlas = _vp.get_texture()
 		a.region = Rect2((i % COLS) * CELL, int(i / COLS) * CELL, CELL, CELL)
@@ -131,4 +136,4 @@ static func release() -> void:
 	_cache.clear()
 	_index.clear()
 	_vp = null
-	_pvp = null
+	_pvps.clear()

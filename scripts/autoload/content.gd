@@ -39,7 +39,8 @@ const LAYOUT := {
 	"lighthouse": [72.0, 103.0],
 	"windmill": [-34.0, 66.0],
 	"orchard": [[74.0, 30.0], [79.0, 37.0], [70.0, 20.0]],
-	"world_half": 140.0,
+	"dock2": [45.0, 148.0],
+	"camp": [-153.0, -67.0],
 }
 
 # Lahan: [pusat x, pusat z, kolom, baris, flag dunia pembuka]
@@ -65,6 +66,10 @@ const PLACES := {
 	"kuil": ["Kuil Tenggelam", -94.0, -34.0, 9.0],
 	"hutan": ["Hutan Barat", -88.0, 16.0, 18.0],
 	"kandang": ["Kandang Sapi", 84.0, 52.0, 9.0],
+	"pinus": ["Hutan Pinus", -138.0, -50.0, 14.0],
+	"air_terjun": ["Air Terjun", -158.0, -74.0, 14.0],
+	"pulau": ["Pulau Kelapa", 46.0, 160.0, 14.0],
+	"puncak": ["Puncak Pulau", 64.0, 184.0, 6.0],
 }
 
 # ---------------------------------------------------------------------------
@@ -93,6 +98,8 @@ const CROPS := {
 	"pakcoy": {"name": "Pakcoy", "season": "winter", "days": 7, "regrow": 0, "seed": 35, "sell": 76, "color": [0.35, 0.7, 0.4], "shape": "tall"},
 	"padi": {"name": "Padi", "season": "summer", "days": 11, "regrow": 0, "seed": 50, "sell": 125, "color": [0.92, 0.78, 0.35], "shape": "tall"},
 	"padi_abadi": {"name": "Padi Abadi", "season": "any", "days": 14, "regrow": 0, "seed": 0, "sell": 900, "color": [1.0, 0.86, 0.4], "shape": "tall"},
+	"kopi": {"name": "Kopi", "season": "any", "days": 9, "regrow": 4, "seed": 0, "sell": 85, "color": [0.72, 0.16, 0.14], "shape": "round"},
+	"nanas": {"name": "Nanas", "season": "any", "days": 11, "regrow": 6, "seed": 0, "sell": 130, "color": [0.96, 0.72, 0.2], "shape": "round"},
 	"crocus": {"name": "Bunga Crocus", "season": "winter", "days": 5, "regrow": 0, "seed": 30, "sell": 58, "color": [0.7, 0.55, 0.9], "shape": "flower"},
 }
 
@@ -124,6 +131,13 @@ const ITEMS := {
 	"kerang": {"name": "Kerang", "sell": 26, "color": [0.97, 0.78, 0.72], "desc": "Terdampar di pantai tiap pagi."},
 	"madu": {"name": "Madu Hutan", "sell": 65, "color": [0.98, 0.72, 0.2], "desc": "Manis dan langka. Pulihkan 25 energi.", "energy": 25},
 	"pecahan": {"name": "Pecahan Kristal Sungai", "sell": 0, "color": [0.35, 0.92, 0.85], "desc": "Berdenyut pelan seperti jantung. Ada di tambang dalam."},
+	"beri": {"name": "Beri Hutan", "sell": 30, "color": [0.36, 0.34, 0.75], "desc": "Manis asam, tumbuh di hutan pinus. Pulihkan 8 energi.", "energy": 8},
+	"buah_pinus": {"name": "Buah Pinus", "sell": 24, "color": [0.55, 0.38, 0.24], "desc": "Jatuh dari pinus tua. Bagus untuk api unggun."},
+	"kelapa": {"name": "Kelapa Muda", "sell": 40, "color": [0.5, 0.66, 0.3], "desc": "Dari Pulau Kelapa. Pulihkan 15 energi.", "energy": 15},
+	"mutiara": {"name": "Mutiara", "sell": 260, "color": [0.96, 0.94, 0.98], "desc": "Kadang terdampar di pantai pulau."},
+	"kopi_susu": {"name": "Kopi Susu", "sell": 230, "color": [0.72, 0.52, 0.36], "desc": "Hangat dan menyemangati. Pulihkan 70 energi.", "energy": 70},
+	"es_kelapa": {"name": "Es Kelapa Nanas", "sell": 210, "color": [0.98, 0.93, 0.7], "desc": "Segar sekali. Pulihkan 65 energi.", "energy": 65},
+	"selai": {"name": "Selai Beri", "sell": 110, "color": [0.5, 0.2, 0.45], "desc": "Untuk roti dan hari yang berat. Pulihkan 35 energi.", "energy": 35},
 	"apel": {"name": "Apel Kebun", "sell": 55, "color": [0.85, 0.2, 0.2], "desc": "Buah pohon kebun. Musim gugur.", "energy": 15},
 	"jeruk": {"name": "Jeruk Kebun", "sell": 50, "color": [0.95, 0.6, 0.15], "desc": "Buah pohon kebun. Musim panas.", "energy": 15},
 }
@@ -139,6 +153,12 @@ const FISH := {
 	"kembung": {"name": "Ikan Kembung", "sell": 48, "color": [0.4, 0.6, 0.72], "where": "laut", "rare": 1, "season": ""},
 	"kakap": {"name": "Kakap Merah", "sell": 110, "color": [0.9, 0.38, 0.32], "where": "laut", "rare": 2, "season": ""},
 	"tenggiri": {"name": "Ikan Tenggiri", "sell": 135, "color": [0.45, 0.55, 0.68], "where": "laut", "rare": 2, "season": "winter"},
+	"wader": {"name": "Ikan Wader", "sell": 34, "color": [0.7, 0.74, 0.5], "where": "danau", "rare": 1, "season": ""},
+	"gurame": {"name": "Ikan Gurame", "sell": 95, "color": [0.72, 0.62, 0.5], "where": "danau", "rare": 2, "season": ""},
+	"sidat": {"name": "Sidat Raksasa", "sell": 460, "color": [0.3, 0.33, 0.3], "where": "danau", "rare": 3, "season": ""},
+	"baronang": {"name": "Ikan Baronang", "sell": 60, "color": [0.82, 0.72, 0.3], "where": "pulau", "rare": 1, "season": ""},
+	"kerapu": {"name": "Ikan Kerapu", "sell": 140, "color": [0.75, 0.42, 0.28], "where": "pulau", "rare": 2, "season": ""},
+	"marlin": {"name": "Marlin Biru", "sell": 620, "color": [0.2, 0.42, 0.75], "where": "pulau", "rare": 3, "season": ""},
 	"tuna": {"name": "Tuna Besar", "sell": 380, "color": [0.24, 0.34, 0.55], "where": "laut", "rare": 3, "season": ""},
 }
 
@@ -161,6 +181,9 @@ const RECIPES := [
 	{"id": "keju", "out": "keju", "count": 1, "bahan": {"susu": 2}, "unlock_flag": "dapur"},
 	{"id": "sup_ikan", "out": "sup_ikan", "count": 1, "bahan": {"kembung": 1, "herbal": 1}, "unlock_flag": "dapur"},
 	{"id": "nasi_goreng", "out": "nasi_goreng", "count": 1, "bahan": {"padi": 1, "telur": 1, "teri": 1}, "unlock_flag": "dapur"},
+	{"id": "kopi_susu", "out": "kopi_susu", "count": 1, "bahan": {"kopi": 2, "susu": 1}, "unlock_flag": "dapur"},
+	{"id": "es_kelapa", "out": "es_kelapa", "count": 1, "bahan": {"kelapa": 1, "nanas": 1}, "unlock_flag": "dapur"},
+	{"id": "selai", "out": "selai", "count": 1, "bahan": {"beri": 3}, "unlock_flag": "dapur"},
 	{"id": "pakan", "out": "pakan", "count": 3, "bahan": {"herbal": 1, "batu": 1}, "unlock_flag": ""},
 	{"id": "cincin", "out": "cincin", "count": 1, "bahan": {"emas": 2, "permata": 1}, "unlock_flag": "cincin_resep"},
 ]
@@ -168,6 +191,8 @@ const RECIPES := [
 # ---------------------------------------------------------------------------
 # NPC
 # ---------------------------------------------------------------------------
+const FAR_NPCS := ["sekar", "togar", "nilam"]    # tinggal jauh dari desa
+
 const NPCS := {
 	"kadir": {
 		"name": "Pak Kadir", "role": "Kepala Desa", "gender": "m", "romance": false,
@@ -312,10 +337,55 @@ const NPCS := {
 		},
 		"heart": {0: "Nanti kalau besar aku mau punya kebun juga. Yang tanamannya bisa lari!", 300: "Kamu sekarang anggota markas daun. Selamat, ya!", 600: "Kamu kakak favoritku. Jangan bilang ayamnya Pak Yanto."},
 	},
+	"sekar": {
+		"name": "Sekar", "role": "Penjaga Hutan Pinus", "gender": "f", "romance": true,
+		"color": [0.36, 0.6, 0.42], "home": [-137.0, -50.5],
+		"likes": ["beri", "kopi_susu", "madu", "selai"], "dislikes": ["kayu", "besi"],
+		"intro": "Ssst. Pelan-pelan. Ada burung hantu tidur di pohon ketiga. Aku Sekar, yang menghitung pohon di sini. Sudah sampai 4.812.",
+		"chat": {
+			"spring": ["Tunas pinus rasanya seperti jeruk. Aku tahu karena penasaran, bukan karena lapar.", "Kalau dengar suara tok-tok-tok, itu pelatuk. Kalau dengar tok-tok-krek, lari."],
+			"summer": ["Air terjunnya paling jernih sekarang. Kakiku sudah keriput, tapi aku belum mau keluar.", "Kunang-kunang keluar habis Isya. Jangan ditangkap, ya. Mereka sedang kerja."],
+			"autumn": ["Beri hutan sedang manis-manisnya. Sisakan sedikit untuk musang.", "Hari ini aku kehilangan hitungan. Mulai lagi dari satu. Tidak apa-apa."],
+			"winter": ["Pinus tetap hijau di musim dingin. Keras kepala. Aku suka.", "Jejak kelinci di salju tadi pagi membentuk huruf S. Kuanggap itu salam."],
+		},
+		"heart": {0: "Hutan ini tidak sepi. Ia cuma bicara pelan.", 400: "Aku beri nomor pohon di dekat rumahmu juga. Nomor 1. Khusus.", 700: "Biasanya aku lebih suka ditemani pohon. Kamu pengecualian.", 1000: "Aku berhenti menghitung hari ini. Aku cuma mau duduk di sini denganmu."},
+	},
+	"togar": {
+		"name": "Bang Togar", "role": "Pembuat Perahu", "gender": "m", "romance": false,
+		"color": [0.85, 0.5, 0.3], "home": [57.0, 164.0],
+		"likes": ["kopi", "kerapu", "nasi_goreng"], "dislikes": ["marigold", "aster"],
+		"intro": "HORAS! Maaf, suaraku memang segini. Di pulau ini lawan bicaraku ombak, jadi harus menang keras. Aku Togar!",
+		"chat": {
+			"spring": ["Perahu bagus itu seperti teman bagus. Bocor sedikit tidak apa, asal bilang!", "Angin barat hari ini. Topiku sudah tiga kali hanyut!"],
+			"summer": ["Kelapa jatuh itu tidak berbunyi permisi. Lihat ke atas kalau jalan!", "Marlin lewat di sisi selatan. Aku lihat siripnya. Siripnya juga lihat aku."],
+			"autumn": ["Ombak besar bagus untuk menguji perahu. Buruk untuk menguji perut.", "Aku menamai semua perahuku Rosita. Biar gampang ingat."],
+			"winter": ["Dingin di pulau? Ah, ini cuma sejuk yang percaya diri.", "Kopi! Aku butuh kopi. Bukan minta, cuma memberi kabar."],
+		},
+		"heart": {0: "Perahu Pak Jaya itu buatanku! Dua puluh tahun lalu. Masih mengapung, kan?", 300: "Kau boleh masuk bengkelku tanpa ketuk. Aku tidak akan dengar ketukan juga.", 600: "Kalau aku bikin perahu lagi, akan kunamai namamu. Rosita sudah sepakat."},
+	},
+	"nilam": {
+		"name": "Nilam", "role": "Perajin Kerang", "gender": "f", "romance": false,
+		"color": [0.3, 0.62, 0.78], "home": [37.0, 172.0],
+		"likes": ["kerang", "mutiara", "es_kelapa"], "dislikes": ["lele", "bawang"],
+		"intro": "Kamu datang dari desa? Sepatumu masih bersih dari pasir. Sebentar lagi tidak. Aku Nilam.",
+		"chat": {
+			"spring": ["Setiap kerang punya bunyi laut yang beda. Yang ini cempreng, tapi jujur.", "Hari ini aku membuat kalung untuk kepiting. Dia menolak."],
+			"summer": ["Pasirnya panas. Jalan jinjit saja, semua orang di sini begitu.", "Nanas paling manis itu yang daunnya gampang dicabut. Rahasia, ya."],
+			"autumn": ["Ombak musim ini bawa banyak kerang patah. Kusambung satu-satu. Tidak ada yang sia-sia.", "Bang Togar bernyanyi tadi malam. Lautnya surut."],
+			"winter": ["Dari puncak pulau, lampu mercusuar kelihatan seperti bintang yang kedip padaku.", "Aku menyimpan hujan dalam botol. Jangan tanya untuk apa. Aku juga belum tahu."],
+		},
+		"heart": {0: "Duduk saja. Di sini tidak ada yang buru-buru.", 300: "Aku simpan satu kerang yang bunyinya mirip suaramu. Tenang, bagus kok.", 600: "Dulu aku takut pulau ini terlalu kecil. Sejak kamu sering datang, rasanya pas."},
+	},
 }
 
 # Event hati: threshold poin (200 = 2 hati, dst). Dibuka otomatis saat teman naik.
 const HEART_EVENTS := {
+	"sekar": {
+		200: ["Sekar menunjuk pohon pinus yang bengkok.", "\"Ini nomor 77. Semua orang bilang jelek. Menurutku dia cuma sedang membungkuk memberi salam.\""],
+		400: ["Malam itu kunang-kunang memenuhi tepi danau.", "\"Kalau aku diam lama, mereka mengira aku ranting. Coba kamu duduk sini. Kita jadi ranting berdua.\""],
+		600: ["Sekar memberimu buku kecil berisi daftar nomor pohon.", "\"Halaman terakhir kosong. Itu... bukan untuk pohon.\""],
+		800: ["Di bawah air terjun, suara kalian hampir tidak terdengar.", "\"Aku tadi bilang sesuatu yang penting! ...Kamu tidak dengar? Ya sudah. Nanti kuulang. Kapan-kapan.\""],
+	},
 	"rina": {
 		200: ["Rina tertawa saat kau masuk toko.", "\"Eh, kau datang. Aku sedang menata bunga... bukan untuk siapa-siapa, ya.\""],
 		400: ["Rina mengajakmu melihat gudang belakang toko.", "\"Ini stok benih langka. Kau orang pertama yang kutunjukkan.\""],

@@ -59,12 +59,16 @@ func _ready() -> void:
 	var spots := [
 		["rumah", 62.0, 72.0, 0.35, 0.3, 7.0, 10.0], ["kebun", 32.0, 58.5, 0.15, 0.6, 7.5, 10.0], ["desa", -7.0, 20.0, 0.25, 0.3, 8.0, 10.0], ["toko", -31.0, 5.0, 0.1, 0.25, 7.0, 10.0],
 		["balai", 14.0, -7.0, 0.1, 0.22, 8.0, 10.0], ["pantai", 17.0, 98.0, 3.3, 0.28, 8.0, 16.0], ["mercusuar", 60.0, 94.0, -2.2, 0.1, 8.0, 20.5], ["tambang", 0.0, -46.0, 0.0, 0.25, 7.0, 10.0],
-		["dalam", 1.0, -106.0, 0.2, 0.3, 7.0, 10.0], ["kuil", -92.0, -22.0, 0.2, 0.25, 9.0, 18.3], ["jembatan", -49.0, 11.0, 1.5, 0.3, 8.0, 10.0], ["malam", -9.0, 20.0, 0.2, 0.3, 8.0, 20.5], ["kandang", 84.0, 60.0, 0.1, 0.35, 8.0, 10.0], ["kincir", -31.0, 78.0, 0.15, 0.15, 8.0, 14.0]]
+		["dalam", 1.0, -106.0, 0.2, 0.3, 7.0, 10.0], ["kuil", -92.0, -22.0, 0.2, 0.25, 9.0, 18.3], ["jembatan", -49.0, 11.0, 1.5, 0.3, 8.0, 10.0], ["malam", -9.0, 20.0, 0.2, 0.3, 8.0, 20.5], ["kandang", 84.0, 60.0, 0.1, 0.35, 8.0, 10.0], ["pinus", -137.0, -44.0, 0.1, 0.25, 8.0, 10.0], ["terjun", -155.0, -66.0, 0.12, 0.12, 9.0, 10.0], ["kemah", -153.0, -62.0, 0.1, 0.25, 8.0, 20.2], ["pulau", 45.5, 152.0, 3.3, 0.2, 9.0, 11.0], ["pulau2", 45.0, 172.0, 0.6, 0.3, 9.0, 11.0], ["puncak", 64.0, 188.0, 0.6, 0.12, 8.0, 19.6], ["dermaga", 18.0, 112.0, 3.3, 0.2, 8.0, 11.0], ["kincir", -31.0, 78.0, 0.15, 0.15, 8.0, 14.0]]
 	for s in spots:
 		if not want(s[0]):
 			continue
 		if s[0] == "kuil":
 			GameState.wflags["kuil"] = true
+			w._update_barriers()
+		if s[0] in ["kemah", "pulau", "dermaga", "pulau2"]:
+			for wf in ["kemah", "perahu", "gubuk"]:
+				GameState.wflags[wf] = true
 			w._update_barriers()
 		if s[0] == "mercusuar":
 			GameState.wflags["mercusuar"] = true
@@ -97,6 +101,18 @@ func _ready() -> void:
 			ui.toggle_panel(n)
 			await snap("p_" + n, 0.4)
 			ui.close_panel()
+	if want("nav"):
+		var im := Image.create(172, 171, false, Image.FORMAT_RGB8)
+		for z in range(-68, 103):
+			for x in range(-101, 71):
+				var h: float = w.gy(x * 2.0, z * 2.0)
+				var c := Color(0.1, 0.1, 0.1) if w._nav.is_point_solid(Vector2i(x, z)) else Color(0.3, 0.7, 0.3).lightened(clampf(h * 0.08, 0, 0.8))
+				if w.terrain.is_water(x * 2.0, z * 2.0):
+					c = Color(0.2, 0.4, 0.9)
+				if w.terrain.road_dist(Vector2(x, z) * 2.0) < 0.3:
+					c = c.lerp(Color(1, 0.8, 0.3), 0.6)
+				im.set_pixel(x + 101, z + 68, c)
+		im.save_png("%s/nav.png" % dir)
 	if want("dialog"):
 		p.global_position = w.npcs["rina"].global_position + Vector3(0.5, 0.2, 2.0)
 		p.cam_yaw = 0.4
@@ -105,7 +121,9 @@ func _ready() -> void:
 		await snap("dialog", 2.6)
 		ui.close_dialogue()
 	if want("potret"):
-		IconAtlas._pvp.get_texture().get_image().save_png("%s/potret_asli.png" % dir)
+		for k in IconAtlas._pvps.size():
+			IconAtlas._pvps[k].get_texture().get_image().save_png("%s/potret%d.png" % [dir, k])
+		IconAtlas._vp.get_texture().get_image().save_png("%s/ikon.png" % dir)
 	for id in w.npcs:
 		if want("bicara_" + str(id)):
 			GameState.hour = 10.0
@@ -119,6 +137,29 @@ func _ready() -> void:
 			w.talk_to_npc(str(id))
 			await snap("bicara_" + str(id), 3.5)
 			ui.close_dialogue()
+	if want("layar"):
+		GameState.wflags["perahu"] = true
+		w._update_barriers()
+		GameState.hour = 16.5
+		p.global_position = Vector3(18, 0.3, 117)
+		w.sail(true)
+		await snap("layar1", 2.6)
+		await snap("layar2", 2.0)
+		await get_tree().create_timer(4.0).timeout
+	if want("tani"):
+		var cs := ["kopi", "nanas"]
+		for q in 48:
+			GameState.plots[str(q)] = {"c": cs[q % 2], "g": 0, "w": 1, "r": 0}
+			var full := int(Content.CROPS[cs[q % 2]]["days"])
+			GameState.plots[str(q)]["g"] = [0, full / 3 + 1, full * 2 / 3 + 1, full][q / 8 % 4]
+			GameState.plots[str(q)]["r"] = 1 if q / 8 % 4 == 3 else 0
+		w.refresh_plots()
+		GameState.hour = 10.0
+		p.global_position = w.at(32, 58.6, 0.1)
+		p.cam_yaw = 0.1
+		p.cam_pitch = 0.6
+		p.cam_dist = 5.0
+		await snap("tani", 1.0)
 	if want("aksi"):
 		var n := 0
 		for act in ["hoe", "chop", "water", "harvest", "wave", "cheer"]:

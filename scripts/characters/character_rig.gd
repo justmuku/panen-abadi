@@ -20,6 +20,7 @@ var shade: MeshInstance3D
 var speed := 0.0            # m/dtk, dipakai siklus langkah
 var airborne := false
 var fishing := false
+var sitting := false
 var carry := ""             # alat yang tampak di tangan
 var phase := 0.0
 var _t := 0.0
@@ -383,6 +384,17 @@ func _process(delta: float) -> void:
 		rot[SHIN_R] = Vector3(0.6, 0, 0)
 		rot[ARM_L] = Vector3(-0.5, 0, 0.9)
 		rot[ARM_R] = Vector3(-0.5, 0, -0.9)
+	if sitting:
+		rot[LEG_L] = Vector3(-1.45, 0.22, 0)
+		rot[LEG_R] = Vector3(-1.45, -0.22, 0)
+		rot[SHIN_L] = Vector3(1.35, 0, 0)
+		rot[SHIN_R] = Vector3(1.35, 0, 0)
+		rot[ARM_L] = Vector3(-0.55, -0.1, 0.05)
+		rot[ARM_R] = Vector3(-0.55, 0.1, -0.05)
+		rot[FORE_L] = Vector3(-0.35, 0, 0)
+		rot[FORE_R] = Vector3(-0.35, 0, 0)
+		rot[SKIRT] = Vector3(-0.9, 0, 0)
+		hip_y = -0.34
 	if fishing and _act == "":
 		rot[ARM_R] = Vector3(-0.85, 0.25, 0)
 		rot[FORE_R] = Vector3(-0.45 + sin(_t * 1.5) * 0.03, 0, 0)

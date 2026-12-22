@@ -117,6 +117,18 @@ static func _tree(v: int) -> ArrayMesh:
 			for i in 9:
 				var a := i * 0.75
 				k.rod(Vector3(0.28 + cos(a) * 0.12, 1.35 - i * 0.035, sin(a) * 0.12), Vector3(0.32 + cos(a) * 0.22, 1.5 - i * 0.035, sin(a) * 0.22), 0.045, 0.03, Color(0.92, 0.8, 0.28), 5)
+		7: # pinus tinggi
+			k.tube([[Vector3(0, -0.3, 0), 0.34, 0.34, Color(0.42, 0.29, 0.21)], [Vector3(0.03, 2.4, 0), 0.2, 0.2, Color(0.5, 0.34, 0.24)], [Vector3(0, 5.6, 0), 0.07, 0.07, Color(0.54, 0.37, 0.26)]], 8)
+			for i in 3:
+				var a := i * 2.2
+				k.rod(Vector3(0, 1.9 + i * 0.35, 0), Vector3(cos(a) * 0.6, 2.1 + i * 0.35, sin(a) * 0.6), 0.045, 0.02, WOOD_D, 4)
+			for i in 4:
+				var y := 2.9 + i * 0.95
+				var r := 1.5 - i * 0.32
+				var c := Color(0.17, 0.4, 0.3).lightened(i * 0.035)
+				k.sway = 0.2 + i * 0.12
+				k.tube([[Vector3(0, y, 0), r * 0.3, r * 0.3, c.darkened(0.4)], [Vector3(0, y - 0.22, 0), r, r, c.darkened(0.14)], [Vector3(0, y + 0.5, 0), r * 0.52, r * 0.52, c], [Vector3(0, y + 1.35, 0), 0.04, 0.04, c.lightened(0.1)]], 9, false, false)
+			k.sway = 0.0
 		6: # pohon buah
 			k.tube([[Vector3(0, -0.3, 0), 0.35, 0.35, WOOD_D], [Vector3(0, 0.9, 0), 0.2, 0.2, WOOD], [Vector3(0, 1.9, 0), 0.15, 0.15, WOOD]], 8)
 			k.kind = MeshKit.LEAF
@@ -230,7 +242,7 @@ static func _crystal(k: MeshKit, p: Vector3, d: Vector3, l: float, col: Color) -
 const CROP_MODEL := {
 	"kentang": "root", "wortel": "root", "bit": "root", "bawang": "root", "kubis": "leafy", "kubis_dingin": "leafy", "pakcoy": "leafy",
 	"stroberi": "low", "marigold": "flower", "mawar": "flower", "aster": "flower", "crocus": "flower", "tomat": "vine", "paprika": "vine",
-	"anggur": "vine", "kacang": "vine", "jagung": "corn", "semangka": "melon", "labu": "melon", "padi": "rice", "padi_abadi": "rice",
+	"anggur": "vine", "kacang": "vine", "jagung": "corn", "semangka": "melon", "labu": "melon", "padi": "rice", "padi_abadi": "rice", "kopi": "shrub", "nanas": "pine",
 }
 
 static func crop(cid: String, stage: int, dead: bool = false) -> ArrayMesh:
@@ -309,6 +321,28 @@ static func _crop(cid: String, stage: int, dead: bool) -> ArrayMesh:
 					else:
 						k.ball(p, Vector3(0.095, 0.095 if cid == "tomat" else 0.13, 0.095), c, 6, 8)
 						k.ball(p + Vector3(0, 0.09 if cid == "tomat" else 0.12, 0), Vector3(0.05, 0.018, 0.05), g.darkened(0.1), 3, 5)
+		"shrub": # kopi
+			k.rod(Vector3.ZERO, Vector3(0, 0.95 * s, 0), 0.05, 0.03, WOOD, 6)
+			for i in int(26 * s):
+				var a := i * 2.4
+				var y := 0.18 + 0.8 * s * float(i) / (26.0 * s)
+				k.blade(Vector3(0, y, 0), Vector3(cos(a), 0.45, sin(a)), (0.52 - y * 0.24) * (0.6 + 0.4 * s), 0.1, 0.12, k.vary(g.darkened(0.08), 0.05), 3, 0.35)
+			if ready:
+				for i in 20:
+					var a := i * 2.4 + 0.6
+					var y := 0.24 + 0.034 * i
+					k.ball(Vector3(cos(a) * (0.3 - y * 0.12), y + 0.05, sin(a) * (0.3 - y * 0.12)), Vector3.ONE * 0.05, c if i % 4 else c.lightened(0.2), 4, 6)
+			elif stage == 2:
+				for i in 9:
+					_flower_head(k, Vector3(cos(i * 2.4) * 0.26, 0.3 + i * 0.05, sin(i * 2.4) * 0.26), 0.05, Color(1, 1, 0.97), Color(1, 0.95, 0.6), 5)
+		"pine": # nanas
+			for p in [Vector3(-0.34, 0, -0.3), Vector3(0.34, 0, 0.3), Vector3(0.32, 0, -0.34), Vector3(-0.32, 0, 0.34)]:
+				for i in 11:
+					var a := i * 2.4
+					k.blade(p, Vector3(cos(a), 0.7 + 0.12 * i, sin(a)), 0.5 * s, 0.045, 0.12, k.vary(Color(0.42, 0.6, 0.36) if not dead else g, 0.04), 3, 0.2)
+				if stage >= 2:
+					var h := 0.32 if ready else 0.2
+					_pineapple(k, p + Vector3(0, 0.26, 0), h, c if ready else c.lerp(g, 0.6))
 		"corn":
 			for p in [Vector3(-0.32, 0, -0.25), Vector3(0.32, 0, 0.25), Vector3(0.3, 0, -0.3), Vector3(-0.3, 0, 0.3)]:
 				var h := 1.55 * s
@@ -349,6 +383,23 @@ static func _crop(cid: String, stage: int, dead: bool) -> ArrayMesh:
 							k.ball(p + Vector3(0.06 * j, 0.72 - 0.06 * j, 0.03), Vector3(0.035, 0.055, 0.035), c, 4, 5)
 						k.kind = MeshKit.PLAIN
 	return k.commit(mat())
+
+static func _pineapple(k: MeshKit, p: Vector3, h: float, c: Color) -> void:
+	k.ball(p + Vector3(0, h * 0.5, 0), Vector3(h * 0.36, h * 0.52, h * 0.36), c, 7, 9, 0.04, 0.2, true)
+	for i in 9:
+		var a := i * 2.4
+		k.blade(p + Vector3(0, h * 0.94, 0), Vector3(cos(a) * 0.5, 1.2 + 0.1 * i, sin(a) * 0.5), h * 0.75, h * 0.09, h * 0.12, Color(0.38, 0.6, 0.34), 2)
+
+static func _cup(k: MeshKit, liquid: Color, body: Color, straw: bool) -> void:
+	k.tube([[Vector3(0, -0.36, 0), 0.2, 0.2, body.darkened(0.08)], [Vector3(0, 0.12, 0), 0.29, 0.29, body], [Vector3(0, 0.15, 0), 0.29, 0.29, body.lightened(0.1)]], 14)
+	k.cyl(Vector3(0, 0.145, 0), 0.25, 0.25, 0.02, liquid, 14)
+	if straw:
+		k.rod(Vector3(0.05, 0.1, 0), Vector3(0.18, 0.55, 0), 0.025, 0.025, Color(0.95, 0.4, 0.4), 6)
+	else:
+		for i in 7:
+			var a := -1.3 + i * 0.43
+			var b := a + 0.43
+			k.rod(Vector3(0.27 + cos(a) * 0.15, -0.08 + sin(a) * 0.16, 0), Vector3(0.27 + cos(b) * 0.15, -0.08 + sin(b) * 0.16, 0), 0.03, 0.03, body, 5)
 
 static func _pumpkin(k: MeshKit, p: Vector3, r: float, c: Color) -> void:
 	for i in 8:
@@ -515,6 +566,44 @@ static func _item(id: String) -> ArrayMesh:
 		"pakan":
 			k.tube([[Vector3(0, -0.4, 0), 0.3, 0.22, Color(0.75, 0.62, 0.42)], [Vector3(0, 0.05, 0), 0.35, 0.27, Color(0.8, 0.67, 0.46)], [Vector3(0, 0.2, 0), 0.3, 0.24, Color(0.84, 0.72, 0.5)]], 10)
 			k.ball(Vector3(0, 0.2, 0), Vector3(0.27, 0.13, 0.21), Color(0.93, 0.78, 0.35), 5, 9, 0.05)
+		"kopi":
+			for q in [[-0.16, -0.08, 0.05], [0.16, -0.12, 0.08], [0.0, 0.1, 0.0], [-0.02, -0.26, 0.1]]:
+				k.ball(Vector3(q[0], q[1], q[2]), Vector3(0.15, 0.17, 0.15), k.vary(c, 0.03), 7, 9, 0.0, 0.2)
+			for i in 3:
+				k.blade(Vector3(0, 0.2, 0), Vector3(cos(i * 2.1), 0.7, sin(i * 2.1) * 0.5), 0.48, 0.13, 0.12, g, 3)
+		"nanas":
+			_pineapple(k, Vector3(0, -0.44, 0), 0.62, c)
+		"beri":
+			for i in 9:
+				var a := i * 2.4
+				k.ball(Vector3(cos(a) * 0.2, -0.16 + 0.05 * i, sin(a) * 0.17), Vector3.ONE * 0.12, k.vary(c, 0.04), 6, 8, 0.0, 0.2)
+			for i in 3:
+				k.blade(Vector3(0, 0.22, 0), Vector3(cos(i * 2.1), 0.5, sin(i * 2.1) * 0.6), 0.4, 0.11, 0.06, g, 3)
+		"buah_pinus":
+			for i in 7:
+				for j in 7:
+					var a := j * TAU / 7.0 + i * 0.45
+					var y := -0.34 + i * 0.1
+					var r: float = [0.16, 0.24, 0.28, 0.27, 0.22, 0.15, 0.08][i]
+					k.ball(Vector3(cos(a) * r, y, sin(a) * r), Vector3(0.1, 0.045, 0.1), k.vary(c, 0.03).lightened(0.03 * i), 4, 6)
+		"kelapa":
+			k.ball(Vector3(0, -0.05, 0), Vector3(0.36, 0.38, 0.36), c, 8, 11, 0.02, 0.2)
+			k.cyl(Vector3(0, 0.25, 0), 0.2, 0.18, 0.06, Color(0.98, 0.97, 0.9), 12)
+			k.rod(Vector3(0.03, 0.26, 0), Vector3(0.16, 0.6, 0), 0.028, 0.028, Color(0.95, 0.45, 0.4), 6)
+		"mutiara":
+			for s in [-1.0, 1.0]:
+				k.at(Vector3(0, -0.12 + s * 0.02, -0.05), Vector3(0.35 if s < 0 else -0.75, 0, 0))
+				k.ball(Vector3(0, 0, 0.05), Vector3(0.4, 0.07, 0.34), Color(0.72, 0.6, 0.66), 5, 11, 0.06, 0.0, true)
+			k.reset()
+			k.kind = MeshKit.GLOW
+			k.ball(Vector3(0, 0.02, 0.18), Vector3.ONE * 0.13, Color(0.97, 0.95, 1.0), 8, 11)
+			k.kind = MeshKit.PLAIN
+		"kopi_susu": _cup(k, c, Color(0.95, 0.93, 0.88), false)
+		"es_kelapa": _cup(k, c, Color(0.72, 0.9, 0.92), true)
+		"selai":
+			k.tube([[Vector3(0, -0.38, 0), 0.24, 0.24, c.darkened(0.1)], [Vector3(0, 0.12, 0), 0.26, 0.26, c], [Vector3(0, 0.18, 0), 0.2, 0.2, c.lightened(0.15)]], 13)
+			k.cyl(Vector3(0, 0.17, 0), 0.25, 0.25, 0.12, Color(0.9, 0.4, 0.4), 13)
+			k.box(Vector3(0, -0.12, 0.25), Vector3(0.26, 0.2, 0.03), Color(1, 0.97, 0.88))
 		"jamur":
 			for q in [[Vector3(-0.08, -0.4, 0), 0.3, 1.0], [Vector3(0.24, -0.4, 0.1), 0.18, 0.62]]:
 				var p: Vector3 = q[0]
@@ -740,6 +829,86 @@ static func _prop(id: String) -> ArrayMesh:
 			k.tube([[Vector3(0, -0.5, 0), 0.5, 0.5, Color(0.85, 0.7, 0.36)], [Vector3(0, 0.5, 0), 0.5, 0.5, Color(0.92, 0.77, 0.42)]], 13)
 			k.cyl(Vector3(0, 0.5, 0), 0.32, 0.32, 0.012, Color(0.78, 0.62, 0.3), 12)
 			k.cyl(Vector3(0, -0.51, 0), 0.32, 0.32, 0.012, Color(0.78, 0.62, 0.3), 12)
+		"moss_rock":
+			k.ball(Vector3(0, 0.5, 0), Vector3(0.95, 0.85, 0.85), Color(0.6, 0.59, 0.57), 6, 9, 0.16, 0.3, true)
+			k.ball(Vector3(0.75, 0.2, 0.35), Vector3(0.5, 0.42, 0.45), Color(0.56, 0.55, 0.54), 5, 7, 0.15, 0.3, true)
+			k.ball(Vector3(-0.05, 1.0, 0), Vector3(0.75, 0.36, 0.66), Color(0.5, 0.62, 0.36), 5, 9, 0.12, 0.2, true)
+		"log_pile":
+			for q in [[0.18, -0.3], [0.18, 0.0], [0.18, 0.3], [0.45, -0.15], [0.45, 0.15], [0.72, 0.0]]:
+				k.rod(Vector3(-0.75, q[0], q[1]), Vector3(0.75, q[0], q[1]), 0.15, 0.15, k.vary(WOOD, 0.04), 8)
+				for sx in [-0.752, 0.752]:
+					k.ball(Vector3(sx, q[0], q[1]), Vector3(0.012, 0.12, 0.12), Color(0.82, 0.66, 0.44), 4, 8)
+		"log_seat":
+			k.rod(Vector3(-0.75, 0.22, 0), Vector3(0.75, 0.22, 0), 0.24, 0.22, WOOD, 9)
+			for sx in [-0.755, 0.755]:
+				k.ball(Vector3(sx, 0.22, 0), Vector3(0.014, 0.2, 0.2), Color(0.82, 0.66, 0.44), 4, 9)
+		"campfire":
+			for i in 9:
+				var a := TAU * i / 9.0
+				k.ball(Vector3(cos(a) * 0.62, 0.1, sin(a) * 0.62), Vector3(0.18, 0.14, 0.16), k.vary(STONE, 0.05), 5, 7, 0.1, 0.2, true)
+			for i in 5:
+				var a := TAU * i / 5.0
+				k.rod(Vector3(cos(a) * 0.45, 0.06, sin(a) * 0.45), Vector3(-cos(a) * 0.08, 0.5, -sin(a) * 0.08), 0.07, 0.05, WOOD_D, 6)
+			k.kind = MeshKit.GLOW
+			k.sway = 0.7
+			for q in [[0.0, 0.0, 0.85, 0.2, Color(1, 0.5, 0.15)], [0.14, 0.08, 0.55, 0.13, Color(1, 0.68, 0.2)], [-0.13, 0.05, 0.6, 0.14, Color(1, 0.4, 0.12)], [0.0, 0.1, 0.45, 0.1, Color(1, 0.9, 0.5)]]:
+				k.tube([[Vector3(q[0], 0.12, q[1]), q[3] * 0.7, q[3] * 0.7, q[4], 0, 0.0], [Vector3(q[0], 0.3, q[1]), q[3], q[3], q[4], 0, 0.3], [Vector3(q[0] * 0.5, 0.12 + q[2], q[1]), 0.01, 0.01, (q[4] as Color).lightened(0.3), 0, 1.0]], 7)
+			k.sway = 0.0
+			k.kind = MeshKit.PLAIN
+		"tent":
+			var tc := Color(0.93, 0.68, 0.34)
+			for sx in [-1.0, 1.0]:
+				k.sheet(Vector3(sx * 1.15, 0, 1.5), Vector3(sx * 1.15, 0, -1.5), Vector3(0, 1.75, -1.5), Vector3(0, 1.75, 1.5), tc if sx < 0 else tc.darkened(0.08))
+				k.sheet(Vector3(sx * 1.15, 0, 1.5), Vector3(sx * 0.3, 0, 1.62), Vector3(0, 1.75, 1.5), Vector3(0, 1.75, 1.5), tc.lightened(0.1))
+			k.tri(Vector3(1.15, 0, -1.5), Vector3(-1.15, 0, -1.5), Vector3(0, 1.75, -1.5), tc.darkened(0.15))
+			k.rod(Vector3(0, 1.75, -1.6), Vector3(0, 1.75, 1.6), 0.03, 0.03, WOOD_D, 5)
+			k.box(Vector3(0, 0.05, 0.1), Vector3(1.5, 0.1, 2.4), Color(0.5, 0.62, 0.72))
+		"carved_stone":
+			k.box(Vector3(0, 0.55, 0), Vector3(1.4, 1.5, 0.45), Color(0.56, 0.55, 0.54), 0.82)
+			k.box(Vector3(0, 0.1, 0), Vector3(1.8, 0.35, 0.8), Color(0.48, 0.47, 0.47), 0.92)
+			k.kind = MeshKit.GLOW
+			var gl := Color(0.55, 0.85, 0.85)
+			k.box(Vector3(0, 0.62, 0.235), Vector3(0.14, 0.5, 0.02), gl, 0.6)
+			k.box(Vector3(0, 0.93, 0.225), Vector3(0.22, 0.08, 0.02), gl)
+			for sx in [-0.36, 0.36]:
+				for i in 3:
+					k.box(Vector3(sx, 0.78 - i * 0.12, 0.23), Vector3(0.26 - 0.05 * i, 0.035, 0.02), gl)
+			k.kind = MeshKit.PLAIN
+		"beach_hut":
+			k.box(Vector3(0, 0.12, 0), Vector3(4.4, 0.18, 3.4), WOOD_L)
+			for x in [-1.8, 1.8]:
+				for z in [-1.4, 1.4]:
+					k.rod(Vector3(x, -0.2, z), Vector3(x, 2.5, z), 0.1, 0.08, WOOD)
+			_hip(k, 5.2, 4.2, 0.7, 0.4, 2.4, 1.5, Color(0.8, 0.66, 0.38), 5)
+			var cloth := Color(0.95, 0.5, 0.42)
+			for i in 6:
+				var t := i / 6.0
+				var t2 := (i + 1) / 6.0
+				var y := 1.5 - sin(PI * t) * 0.75
+				var y2 := 1.5 - sin(PI * t2) * 0.75
+				k.sheet(Vector3(-1.7 + 3.4 * t, y, -0.45 * sin(PI * t)), Vector3(-1.7 + 3.4 * t2, y2, -0.45 * sin(PI * t2)), Vector3(-1.7 + 3.4 * t2, y2, 0.45 * sin(PI * t2)), Vector3(-1.7 + 3.4 * t, y, 0.45 * sin(PI * t)), cloth if i % 2 else Color(0.98, 0.93, 0.82))
+			k.box(Vector3(1.4, 0.42, -1.0), Vector3(0.55, 0.42, 0.55), WOOD)
+			k.ball(Vector3(1.4, 0.78, -1.0), Vector3(0.17, 0.18, 0.17), Color(0.5, 0.66, 0.3), 6, 8)
+		"ferry":
+			for s in [-1.0, 1.0]:
+				k.sheet(Vector3(s * 0.5, 0, 1.7), Vector3(s * 0.5, 0, -1.7), Vector3(s * 0.95, 0.72, -1.85), Vector3(s * 0.95, 0.72, 1.85), Color(0.25, 0.5, 0.68))
+				k.sheet(Vector3(s * 0.5, 0, 1.7), Vector3(s * 0.95, 0.72, 1.85), Vector3(0, 1.0, 3.0), Vector3(0, 0.2, 2.5), Color(0.3, 0.56, 0.74))
+				k.sheet(Vector3(s * 0.5, 0, -1.7), Vector3(s * 0.95, 0.72, -1.85), Vector3(0, 0.95, -2.7), Vector3(0, 0.15, -2.3), Color(0.3, 0.56, 0.74))
+				k.rod(Vector3(s * 0.95, 0.72, -1.85), Vector3(s * 0.95, 0.72, 1.85), 0.06, 0.06, Color(0.96, 0.93, 0.85))
+				k.rod(Vector3(s * 0.95, 0.72, 1.85), Vector3(0, 1.0, 3.0), 0.06, 0.05, Color(0.96, 0.93, 0.85))
+				k.rod(Vector3(s * 0.95, 0.72, -1.85), Vector3(0, 0.95, -2.7), 0.06, 0.05, Color(0.96, 0.93, 0.85))
+				# cadik
+				k.rod(Vector3(s * 2.0, 0.1, -1.6), Vector3(s * 2.0, 0.1, 1.8), 0.09, 0.09, Color(0.85, 0.75, 0.5))
+				for z in [-0.9, 1.1]:
+					k.rod(Vector3(s * 0.8, 0.74, z), Vector3(s * 2.0, 0.14, z), 0.045, 0.045, WOOD_L)
+			k.box(Vector3(0, 0.08, 0), Vector3(1.2, 0.08, 3.6), WOOD_L)
+			for z in [-0.6, 0.9]:
+				k.box(Vector3(0, 0.44, z), Vector3(1.6, 0.07, 0.4), WOOD_L)
+			k.rod(Vector3(0, 0.1, 1.2), Vector3(0, 4.3, 1.2), 0.07, 0.045, WOOD)
+			k.sway = 0.5
+			k.sheet(Vector3(0, 0.95, 1.1), Vector3(0, 1.1, -1.7), Vector3(0, 2.4, -0.7), Vector3(0, 4.2, 1.1), Color(0.98, 0.94, 0.84))
+			k.sheet(Vector3(0.012, 1.7, 1.1), Vector3(0.012, 1.75, -1.25), Vector3(0.012, 2.2, -0.9), Vector3(0.012, 2.25, 1.1), Color(0.93, 0.42, 0.34))
+			k.sway = 0.0
 		"boat":
 			for s in [-1.0, 1.0]:
 				k.sheet(Vector3(s * 0.32, 0, 1.3), Vector3(s * 0.32, 0, -1.3), Vector3(s * 0.62, 0.55, -1.4), Vector3(s * 0.62, 0.55, 1.4), Color(0.8, 0.32, 0.26))

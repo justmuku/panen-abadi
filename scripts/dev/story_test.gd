@@ -11,7 +11,7 @@ func obtainable(id: String) -> bool:
 				if not obtainable(str(k)):
 					return false
 			return true
-	return id in ["kayu", "batu", "besi", "emas", "permata", "pecahan", "telur", "susu", "jamur", "herbal", "kerang", "madu", "apel", "jeruk", "pakan", "kapak", "linggis", "pancing"]
+	return id in ["kayu", "batu", "besi", "emas", "permata", "pecahan", "telur", "susu", "jamur", "herbal", "kerang", "madu", "apel", "jeruk", "pakan", "beri", "buah_pinus", "kelapa", "mutiara", "kapak", "linggis", "pancing"]
 
 func run(world: Node) -> String:
 	for b in Content.BUNDLES:

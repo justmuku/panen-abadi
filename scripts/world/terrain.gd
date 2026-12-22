@@ -2,22 +2,31 @@ class_name Terrain
 extends Node3D
 ## Medan: tinggi tanah dihitung sekali ke grid, lalu dipakai mesh, tabrakan, dan penempatan benda.
 
-const N := 160
+const N := 200
 const WATER_Y := -1.1
-var half := 140.0
-var cell := 1.75
+const X0 := -205.0             # sudut barat laut peta
+const Z0 := -140.0
+const SPAN := 350.0
+const MID := Vector2(X0 + SPAN * 0.5, Z0 + SPAN * 0.5)
+const LAKE := Vector2(-158, -84)
+const LAKE_R := 13.0
+const ISLE := Vector2(50, 172)
+const ISLE_R := 27.0
+const PEAK := Vector2(64, 185)
+const STREAM := [Vector2(-148, -87), Vector2(-112, -99), Vector2(-62, -104)]
+var cell := SPAN / N
+var _rdg := PackedFloat32Array()     # jarak ke jalan di tiap titik grid, supaya pencarian tempat cepat
 var hts := PackedFloat32Array()
 var roads: Array = []          # [a, b, lebar]
 var platforms: Array = []      # {rect: Rect2, y: float, open: bool}
 var noise_tex: ImageTexture
 var mat: ShaderMaterial
 var _noise := FastNoiseLite.new()
+var _row_lock := Mutex.new()
 var _spots: Array = []         # rumah & tempat berdiri warga, selalu rata di dunia mana pun
 
 func _init() -> void:
 	var L: Dictionary = Content.LAYOUT
-	half = float(L["world_half"])
-	cell = half * 2.0 / N
 	var v := Vector2(-10, 10)
 	var br := float(L["bridge_z"])
 	roads = [
@@ -26,6 +35,8 @@ func _init() -> void:
 		[Vector2(18, 100), Vector2(72, 97), 2.0], [Vector2(-9, 60), Vector2(-34, 71), 1.7], [Vector2(-4, 2), Vector2(14, -12), 2.2], [v, Vector2(-32, 0), 2.2],
 		[Vector2(-30, 10), Vector2(-42, 27), 1.7], [Vector2(-9, 46), Vector2(-24, 46), 1.6], [Vector2(-2, -34), Vector2(-15, -38), 1.6], [Vector2(14, -12), Vector2(32, -17), 1.7],
 		[Vector2(62, 65), Vector2(84, 54), 2.0], [Vector2(40, 46), Vector2(50, 39), 1.6], [Vector2(50, 39), Vector2(56, 18), 1.6], [Vector2(20, 31), Vector2(22, 24), 1.5],
+		[Vector2(-94, -26), Vector2(-116, -44), 1.7], [Vector2(-116, -44), Vector2(-138, -51), 1.8], [Vector2(-138, -51), Vector2(-153, -67), 1.6],
+		[Vector2(45, 148), Vector2(47, 163), 1.7], [Vector2(47, 163), Vector2(37, 173), 1.4], [Vector2(47, 163), Vector2(57, 167), 1.4], [Vector2(47, 163), Vector2(62, 182), 1.3],
 	]
 	for id in NPCActor.SCHEDULE:
 		var hm: Array = Content.NPCS[id]["home"]
@@ -41,6 +52,11 @@ func _seg_dist(p: Vector2, a: Vector2, b: Vector2) -> float:
 	return p.distance_to(a + ab * clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.001), 0.0, 1.0))
 
 func road_dist(p: Vector2) -> float:
+	if _rdg.is_empty():
+		return _road_dist(p)
+	return _sample(_rdg, p.x, p.y)
+
+func _road_dist(p: Vector2) -> float:
 	var best := 99.0
 	for r in roads:
 		best = minf(best, _seg_dist(p, r[0], r[1]) - float(r[2]))
@@ -56,12 +72,12 @@ func _calc(x: float, z: float) -> float:
 	if h < 0.0:
 		h *= 0.1   # cekungan dangkal saja, supaya air hanya ada di sungai & laut
 	for c in [[-10.0, 10.0, 46.0], [32.0, 58.0, 38.0], [62.0, 62.0, 26.0], [86.0, 60.0, 30.0], [52.0, 26.0, 26.0], [76.0, 30.0, 18.0], [-32.0, 58.0, 26.0],
-			[14.0, -20.0, 24.0], [30.0, -24.0, 18.0], [-14.0, -42.0, 18.0], [-90.0, 20.0, 20.0], [-94.0, -34.0, 17.0], [4.0, 92.0, 22.0], [72.0, 98.0, 16.0]]:
+			[14.0, -20.0, 24.0], [30.0, -24.0, 18.0], [-14.0, -42.0, 18.0], [-90.0, 20.0, 20.0], [-94.0, -34.0, 17.0], [4.0, 92.0, 22.0], [72.0, 98.0, 16.0], [-138.0, -54.0, 17.0], [-154.0, -68.0, 13.0]]:
 		h = _flat(h, p.distance_to(Vector2(c[0], c[1])), c[2])
 	for sp in _spots:
 		if absf(sp.x - x) < 10.0 and absf(sp.y - z) < 10.0:
 			h = _flat(h, p.distance_to(sp), 10.0)
-	var rd0 := road_dist(p)
+	var rd0 := _road_dist(p)
 	if rd0 < 4.0:
 		h = lerpf(h, clampf(h, -0.4, 0.8) * 0.35, 1.0 - smoothstep(0.3, 4.0, rd0))
 	# tambang: dua lembah dikelilingi tebing, terhubung lorong di x=0
@@ -93,21 +109,51 @@ func _calc(x: float, z: float) -> float:
 	if bz < 6.0 and rd < 18.0:
 		h = lerpf(h, 0.04, smoothstep(5.4, 7.0, rd) * (1.0 - smoothstep(3.4, 6.0, bz)))
 	# tepi dunia: bukit di barat, utara, timur
-	var m := maxf(absf(x), -z)
-	if m > half - 20.0 and rd > rw * 1.7:
-		var f := clampf((m - (half - 20.0)) / 20.0, 0.0, 1.0)
+	# tebing air terjun di utara danau
+	var ax := absf(x - LAKE.x)
+	var cliff := smoothstep(-96.5, -99.5, z) * (1.0 - smoothstep(22.0, 40.0, ax))
+	h = lerpf(h, 12.5 + _noise.get_noise_2d(x * 4.0, z * 4.0) * 2.5 * smoothstep(3.0, 9.0, ax), cliff)
+	var m := maxf(maxf(x - 120.0, -z - 120.0), -x - 185.0)
+	if m > 0.0 and rd > rw * 1.7:
+		var f := clampf(m / 20.0, 0.0, 1.0)
 		h = lerpf(h, 17.0 + _noise.get_noise_2d(x * 2.0, z * 2.0) * 7.0, f * f)
-	# laut di selatan
+	# danau dan anak sungai menuju sungai besar
+	var ld := p.distance_to(LAKE)
+	if ld < LAKE_R * 1.6:
+		h = minf(h, lerpf(-3.4, maxf(h, 0.0), smoothstep(LAKE_R * 0.7, LAKE_R * (1.45 if z > LAKE.y - 6.0 else 1.12), ld)))
+	if x > LAKE.x and x < -58.0 and z < -78.0:
+		var sd := minf(_seg_dist(p, STREAM[0], STREAM[1]), _seg_dist(p, STREAM[1], STREAM[2]))
+		if sd < 9.0 and rd > rw * 0.7:
+			h = minf(h, lerpf(-2.1, maxf(h, 0.0), smoothstep(1.4, 8.0, sd)))
+	# laut di selatan, dengan satu pulau
 	if z > 96.0:
 		h = lerpf(h, -4.2, smoothstep(98.0, 119.0, z))
+		var isd := p.distance_to(ISLE) + _noise.get_noise_2d(x * 2.5, z * 2.5) * 5.0
+		if isd < ISLE_R + 12.0:
+			var top := 0.42 + 7.5 * (1.0 - smoothstep(1.5, 13.0, p.distance_to(PEAK)))
+			h = maxf(h, lerpf(top, -4.2, smoothstep(ISLE_R - 5.0, ISLE_R + 9.0, isd)))
 	return h
 
 func build() -> void:
 	var w := N + 1
-	hts.resize(w * w)
-	for iz in w:
+	# tiap baris dihitung di inti prosesor yang berbeda
+	var rows: Array = []
+	rows.resize(w)
+	var job := WorkerThreadPool.add_group_task(func(iz: int):
+		var r := PackedFloat32Array()
+		r.resize(w * 2)
 		for ix in w:
-			hts[iz * w + ix] = _calc(-half + ix * cell, -half + iz * cell)
+			var x := X0 + ix * cell
+			var z := Z0 + iz * cell
+			r[ix] = _calc(x, z)
+			r[w + ix] = _road_dist(Vector2(x, z))
+		_row_lock.lock()
+		rows[iz] = r
+		_row_lock.unlock(), w)
+	WorkerThreadPool.wait_for_group_task_completion(job)
+	for r in rows:
+		hts.append_array(r.slice(0, w))
+		_rdg.append_array(r.slice(w))
 	var v := PackedVector3Array()
 	var n := PackedVector3Array()
 	var idx := PackedInt32Array()
@@ -116,7 +162,7 @@ func build() -> void:
 	for iz in w:
 		for ix in w:
 			var i := iz * w + ix
-			v[i] = Vector3(-half + ix * cell, hts[i], -half + iz * cell)
+			v[i] = Vector3(X0 + ix * cell, hts[i], Z0 + iz * cell)
 			var l := hts[iz * w + maxi(ix - 1, 0)]
 			var r := hts[iz * w + mini(ix + 1, N)]
 			var u := hts[maxi(iz - 1, 0) * w + ix]
@@ -124,6 +170,7 @@ func build() -> void:
 			n[i] = Vector3(l - r, cell * 2.0, u - d).normalized()
 	idx.resize(N * N * 6)
 	var k := 0
+	# mesh gambar dipotong 5x5 supaya bagian di luar layar tidak ikut digambar
 	for iz in N:
 		for ix in N:
 			var a := iz * w + ix
@@ -151,12 +198,10 @@ func build() -> void:
 		mat.shader = preload("res://shaders/terrain.gdshader")
 		mat.set_shader_parameter("noise_tex", noise_tex)
 		mat.set_shader_parameter("splat", _splat())
-		mat.set_shader_parameter("world_size", half * 2.0)
+		mat.set_shader_parameter("world_size", SPAN)
+		mat.set_shader_parameter("world_mid", MID)
 		mesh.surface_set_material(0, mat)
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
+	_chunks(mesh)
 	var body := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
 	cs.shape = mesh.create_trimesh_shape()
@@ -172,8 +217,8 @@ func _plain_ground(mesh: ArrayMesh, arr: Array) -> Material:
 	for z in n:
 		for x in n:
 			var s := sp.get_pixel(x, z)
-			var wx := x - half + 0.5
-			var wz := z - half + 0.5
+			var wx := x + X0 + 0.5
+			var wz := z + Z0 + 0.5
 			var c := Color(0.5, 0.7, 0.34).darkened(0.1 + _noise.get_noise_2d(wx * 6.0, wz * 6.0) * 0.25)
 			c = c.lerp(Color(0.92, 0.84, 0.62), s.g)
 			if slope(wx, wz) > 0.8:
@@ -182,7 +227,7 @@ func _plain_ground(mesh: ArrayMesh, arr: Array) -> Material:
 			img.set_pixel(x, z, c)
 	var uv := PackedVector2Array()
 	for v in arr[Mesh.ARRAY_VERTEX]:
-		uv.append(Vector2(v.x, v.z) / (half * 2.0) + Vector2(0.5, 0.5))
+		uv.append((Vector2(v.x, v.z) - MID) / SPAN + Vector2(0.5, 0.5))
 	arr[Mesh.ARRAY_TEX_UV] = uv
 	mesh.clear_surfaces()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
@@ -206,7 +251,7 @@ static func water_material(noise: Texture2D, sea: bool) -> Material:
 	return m
 
 func _splat() -> ImageTexture:
-	var s := int(half * 2.0)
+	var s := int(SPAN)
 	var img := Image.create(s, s, false, Image.FORMAT_RGB8)
 	img.fill(Color(0, 0, 0))
 	# jalan: hanya piksel di sekitar tiap ruas
@@ -224,12 +269,16 @@ func _splat() -> ImageTexture:
 			for x in range(-12, 13):
 				_put(img, int(q[0]) + x, int(q[1]) + z, 0, 1.0 - smoothstep(float(q[2]) - 1.5, float(q[2]) + 1.0, Vector2(x, z).length()))
 	var L: Dictionary = Content.LAYOUT
-	for z in range(-int(half), int(half)):
+	for z in range(int(Z0), 100):
 		for x in range(-80, -40):
 			_put(img, x, z, 1, 1.0 - smoothstep(-0.55, 0.0, ground_y(x + 0.5, z + 0.5)))
-	for z in range(92, int(half)):
-		for x in range(-int(half), int(half)):
-			_put(img, x, z, 1, smoothstep(94.0, 99.0, z + sin(x * 0.13) * 1.6))
+	for z in range(-106, -64):
+		for x in range(-178, -80):
+			_put(img, x, z, 1, 1.0 - smoothstep(-0.6, -0.1, ground_y(x + 0.5, z + 0.5)))
+	for z in range(92, int(Z0 + SPAN)):
+		for x in range(int(X0), int(X0 + SPAN)):
+			var isl := smoothstep(ISLE_R - 9.0, ISLE_R - 5.0, Vector2(x, z).distance_to(ISLE) + sin(x * 0.4 + z * 0.3) * 1.3)
+			_put(img, x, z, 1, smoothstep(94.0, 99.0, z + sin(x * 0.13) * 1.6) * isl)
 	for q in [[L["mine"], float(L["mine_r"]) + 1.0], [L["deep"], float(L["deep_r"]) + 1.0]]:
 		for z in range(-24, 25):
 			for x in range(-24, 25):
@@ -243,60 +292,163 @@ func _splat() -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 func _put(img: Image, x: int, z: int, ch: int, v: float) -> void:
-	var px := x + int(half)
-	var pz := z + int(half)
+	var px := x - int(X0)
+	var pz := z - int(Z0)
 	if v <= 0.0 or px < 0 or pz < 0 or px >= img.get_width() or pz >= img.get_height():
 		return
 	var c := img.get_pixel(px, pz)
 	c[ch] = maxf(c[ch], v)
 	img.set_pixel(px, pz, c)
 
+## Potong mesh besar jadi petak-petak dengan bahan yang sama
+func _chunks(mesh: ArrayMesh) -> void:
+	var src := mesh.surface_get_arrays(0)
+	var mt := mesh.surface_get_material(0)
+	var w := N + 1
+	var q := N / 5
+	var has_uv: bool = src[Mesh.ARRAY_TEX_UV] != null
+	for cz in 5:
+		for cx in 5:
+			var v := PackedVector3Array()
+			var n := PackedVector3Array()
+			var uv := PackedVector2Array()
+			var id := PackedInt32Array()
+			for iz in q + 1:
+				var a := (cz * q + iz) * w + cx * q
+				v.append_array((src[Mesh.ARRAY_VERTEX] as PackedVector3Array).slice(a, a + q + 1))
+				n.append_array((src[Mesh.ARRAY_NORMAL] as PackedVector3Array).slice(a, a + q + 1))
+				if has_uv:
+					uv.append_array((src[Mesh.ARRAY_TEX_UV] as PackedVector2Array).slice(a, a + q + 1))
+			for iz in q:
+				for ix in q:
+					var a := iz * (q + 1) + ix
+					id.append_array(PackedInt32Array([a, a + 1, a + q + 2, a, a + q + 2, a + q + 1]))
+			var arr := []
+			arr.resize(Mesh.ARRAY_MAX)
+			arr[Mesh.ARRAY_VERTEX] = v
+			arr[Mesh.ARRAY_NORMAL] = n
+			if has_uv:
+				arr[Mesh.ARRAY_TEX_UV] = uv
+			arr[Mesh.ARRAY_INDEX] = id
+			var m := ArrayMesh.new()
+			m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			m.surface_set_material(0, mt)
+			var mi := MeshInstance3D.new()
+			mi.mesh = m
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mi)
+
 func _water() -> void:
 	var L: Dictionary = Content.LAYOUT
-	for sea in [false, true]:
+	var rx := float(L["river_x"])
+	var river := water_material(noise_tex, false)
+	_sheet(_steps(rx - 12.0, rx + 12.0, 12), _steps(Z0, 100.0, 96), river)
+	_sheet(_steps(LAKE.x - 20.0, rx - 6.0, 44), _steps(-108.0, -64.0, 22), river)
+	var zs := _steps(99.0, 212.0, 50)
+	for i in range(1, 11):
+		zs.append(212.0 + i * i * 2.0)
+	_sheet(_steps(X0 - 90.0, X0 + SPAN + 90.0, 120), zs, water_material(noise_tex, true))
+	_waterfall()
+
+func _steps(a: float, b: float, n: int) -> Array:
+	var out: Array = []
+	for i in n + 1:
+		out.append(lerpf(a, b, float(i) / n))
+	return out
+
+func _sheet(xs: Array, zs: Array, m: Material) -> void:
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var c := PackedColorArray()
+	var id := PackedInt32Array()
+	for z in zs:
+		for x in xs:
+			var gy := ground_y(x, z) if x > X0 and x < X0 + SPAN and z < Z0 + SPAN else -4.0
+			c.append(Color(clampf(1.0 - (WATER_Y - gy) / 1.5, 0.0, 1.0), 0, 0))
+			n.append(Vector3.UP)
+			v.append(Vector3(x, WATER_Y, z))
+	var w := xs.size()
+	for iz in zs.size() - 1:
+		for ix in w - 1:
+			var a := iz * w + ix
+			# lewati petak yang seluruhnya di bawah tanah
+			if c[a].r + c[a + 1].r + c[a + w].r + c[a + w + 1].r > 3.99 and ground_y(v[a].x, v[a].z) > 0.4:
+				continue
+			id.append_array(PackedInt32Array([a, a + 1, a + w + 1, a, a + w + 1, a + w]))
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_NORMAL] = n
+	arr[Mesh.ARRAY_COLOR] = c
+	arr[Mesh.ARRAY_INDEX] = id
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+var falls: Array = []          # bahan air terjun, digeser tiap frame oleh dunia
+
+func _waterfall() -> void:
+	# dua lapis tirai air dengan tekstur yang bergeser turun; tanpa shader khusus
+	var soft := noise_tex.get_image()
+	for layer in 2:
+		var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+		for y in 64:
+			for x in 64:
+				var n := soft.get_pixel((x * 2 + layer * 40) % 128, int(y * 0.5) + layer * 30).r
+				var a := smoothstep(0.32, 0.62, n)
+				img.set_pixel(x, y, Color(0.72, 0.9, 0.98).lerp(Color.WHITE, a) * Color(1, 1, 1, lerpf(0.72 if layer == 0 else 0.0, 0.95, a)))
+		img.generate_mipmaps()
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = ImageTexture.create_from_image(img)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.uv1_scale = Vector3(1.4 + layer * 0.6, 1.6 + layer * 0.5, 1)
+		falls.append(m)
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var x0 := -half - 80.0 if sea else float(L["river_x"]) - 12.0
-		var x1 := half + 80.0 if sea else float(L["river_x"]) + 12.0
-		var z0 := 99.0 if sea else -half
-		var z1 := half + 170.0 if sea else 100.0
-		var nx := 60 if sea else 12
-		var nz := 34 if sea else 100
-		for iz in nz + 1:
-			for ix in nx + 1:
-				var u := float(iz) / nz
-				if sea:
-					u = u * u
-				var p := Vector3(lerpf(x0, x1, float(ix) / nx), WATER_Y, lerpf(z0, z1, u))
-				var gy := ground_y(p.x, p.z) if absf(p.x) < half and p.z < half else -4.0
-				st.set_color(Color(clampf(1.0 - (WATER_Y - gy) / 1.5, 0.0, 1.0), 0, 0))
-				st.set_normal(Vector3.UP)
-				st.add_vertex(p)
-		for iz in nz:
-			for ix in nx:
-				var a := iz * (nx + 1) + ix
-				for q in [a, a + 1, a + nx + 2, a, a + nx + 2, a + nx + 1]:
+		var prof := [[12.75, -104.0], [12.7, -99.6], [11.9, -98.3], [9.0, -97.2], [4.0, -96.3], [-1.3, -95.7]]
+		var hw := 3.1 - layer * 0.7
+		for i in prof.size():
+			for s in 9:
+				var u := s / 8.0
+				var bulge := sin(u * PI) * (0.35 + layer * 0.3)
+				st.set_normal(Vector3.BACK)
+				st.set_uv(Vector2(u, i * 0.4))
+				st.add_vertex(Vector3(LAKE.x + (u - 0.5) * 2.0 * hw * (0.8 + i * 0.05), prof[i][0] + layer * 0.06, prof[i][1] + bulge + layer * 0.12))
+		for i in prof.size() - 1:
+			for s in 8:
+				var a := i * 9 + s
+				for q in [a, a + 1, a + 10, a, a + 10, a + 9]:
 					st.add_index(q)
 		var mi := MeshInstance3D.new()
 		mi.mesh = st.commit()
-		mi.material_override = water_material(noise_tex, sea)
+		mi.material_override = m
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 150.0
 		add_child(mi)
 
 func ground_y(x: float, z: float) -> float:
-	var fx := clampf((x + half) / cell, 0.0, N - 0.001)
-	var fz := clampf((z + half) / cell, 0.0, N - 0.001)
+	return _sample(hts, x, z)
+
+func _sample(g: PackedFloat32Array, x: float, z: float) -> float:
+	var fx := clampf((x - X0) / cell, 0.0, N - 0.001)
+	var fz := clampf((z - Z0) / cell, 0.0, N - 0.001)
 	var ix := int(fx)
 	var iz := int(fz)
 	var u := fx - ix
 	var t := fz - iz
 	var w := N + 1
-	var a := hts[iz * w + ix]
-	var c := hts[(iz + 1) * w + ix + 1]
+	var a := g[iz * w + ix]
+	var c := g[(iz + 1) * w + ix + 1]
 	if u > t:
-		var b := hts[iz * w + ix + 1]
+		var b := g[iz * w + ix + 1]
 		return a + (b - a) * u + (c - b) * t
-	var d := hts[(iz + 1) * w + ix]
+	var d := g[(iz + 1) * w + ix]
 	return a + (c - d) * u + (d - a) * t
 
 ## Tinggi pijakan termasuk jembatan & dermaga

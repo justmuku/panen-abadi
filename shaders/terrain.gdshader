@@ -4,7 +4,8 @@ uniform vec4 grass_tint : source_color;
 uniform float snow_amount;
 uniform sampler2D splat : filter_linear, repeat_disable; // R jalan, G pasir, B tanah
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
-uniform float world_size = 280.0;
+uniform float world_size = 350.0;
+uniform vec2 world_mid = vec2(-30.0, 35.0);
 varying vec3 wpos;
 varying vec3 wn;
 
@@ -18,7 +19,7 @@ void fragment() {
 	float n2 = texture(noise_tex, wpos.xz * 0.11 + 0.3).r;
 	float n3 = texture(noise_tex, wpos.xz * 0.47).r;
 	vec2 wob = vec2(n2 - 0.5, n3 - 0.5) * 2.4;
-	vec4 s = texture(splat, (wpos.xz + wob) / world_size + 0.5);
+	vec4 s = texture(splat, (wpos.xz + wob - world_mid) / world_size + 0.5);
 	vec3 grass = grass_tint.rgb * mix(0.72, 1.2, n1) * mix(0.86, 1.12, n2);
 	grass = mix(grass, grass * vec3(1.25, 1.12, 0.7), smoothstep(0.55, 0.8, n1) * 0.6);
 	vec3 road = mix(vec3(0.36, 0.24, 0.13), vec3(0.5, 0.36, 0.2), n2) * mix(0.85, 1.1, n3);

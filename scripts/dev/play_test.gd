@@ -188,10 +188,39 @@ func run(world: Node) -> String:
 					return "%s berjalan di air %s" % [id, q]
 			a = b
 	for id in Content.PLACES:
-		if id in ["kuil", "hutan"]:
+		if id in ["kuil", "hutan", "pulau", "puncak"]:
 			continue
 		var pc: Array = Content.PLACES[id]
-		if w.find_path(Vector2(62, 68), Vector2(pc[1], minf(pc[2], 103.0))).size() < 2:
-			return "tempat %s tidak terjangkau dari rumah" % id
+		if w.find_path(Vector2(62, 68) if pc[1] > -60.0 else Vector2(-86, 14), Vector2(pc[1], minf(pc[2], 103.0))).size() < 2:
+			return "tempat %s tidak terjangkau" % id
+	# 9. pulau: tanpa perahu tidak ada penyeberangan, sesudahnya bolak-balik
+	GameState.wflags.erase("perahu")
+	await put(18, 117.5, 0)
+	p.global_position.y = 0.3
+	await wait(0.3)
+	if str(w.target.get("kind", "")) == "boat":
+		return "perahu bisa dinaiki sebelum diperbaiki"
+	GameState.wflags["perahu"] = true
+	w._update_barriers()
+	await wait(0.3)
+	if str(w.target.get("kind", "")) != "boat":
+		return "perahu tidak bisa dinaiki: %s" % w.target
+	for isle in [true, false]:
+		w.sail(isle)
+		await wait(0.9)
+		if w._on_isle(p.global_position) != isle or p.global_position.y < -0.5 or w.cutscene != "" or p.frozen:
+			return "berlayar gagal (%s): %s" % [isle, p.global_position]
+	if w.find_path(Vector2(45, 150), Vector2(64, 182)).size() < 4 or w.find_path(Vector2(-94, -26), Vector2(-150, -65)).size() < 8:
+		return "jalan pulau atau hutan pinus buntu"
+	if w.water_kind(Vector3(-150, 0, -78)) != "danau" or not w.terrain.is_water(-158, -84) or w.terrain.is_water(48, 165) or not w.terrain.is_water(30, 130):
+		return "danau atau pulau salah bentuk"
+	for where in ["danau", "pulau", "laut", "sungai"]:
+		w._pick_fish(where)
+	var have := {}
+	for i in w.forage_nodes:
+		have[w.forage_nodes[i][1]] = true
+	for it in ["beri", "buah_pinus", "kelapa", "jamur", "kerang"]:
+		if not have.has(it):
+			return "%s tidak tumbuh di mana pun" % it
 	print("PLAY OK: sentuhan, bertani, menebang, memancing, dialog, dan jalur warga")
 	return ""

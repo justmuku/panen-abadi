@@ -15,6 +15,9 @@ const LOOKS := {
 	"jaya": {"hair": "bald", "beard": true, "old": true, "hair_col": Color(0.9, 0.9, 0.9), "hat": "cap", "hat_col": Color(0.25, 0.35, 0.5), "shirt": Color(0.93, 0.93, 0.95), "vest": Color(0.25, 0.42, 0.58), "pants": Color(0.55, 0.48, 0.38), "long_sleeve": true, "skin": Color(0.76, 0.54, 0.4)},
 	"laras": {"fem": true, "hair": "long", "hair_col": Color(0.15, 0.12, 0.18), "hat": "sunhat", "hat_col": Color(0.95, 0.88, 0.7), "shirt": Color(0.75, 0.66, 0.92), "skirt": true, "skirt_col": Color(0.96, 0.92, 0.98), "hem": 0.24},
 	"wiryo": {"hair": "bald", "hat": "blangkon", "beard": true, "old": true, "hair_col": Color(0.88, 0.88, 0.86), "shirt": Color(0.4, 0.46, 0.34), "skirt": true, "skirt_col": Color(0.42, 0.28, 0.2), "hem": 0.12, "long_sleeve": true, "skin": Color(0.74, 0.55, 0.42), "scale": 0.97},
+	"sekar": {"fem": true, "hair": "braid", "hair_col": Color(0.3, 0.17, 0.1), "shirt": Color(0.46, 0.66, 0.42), "vest": Color(0.5, 0.36, 0.24), "pants": Color(0.42, 0.36, 0.28), "scarf": Color(0.95, 0.72, 0.35), "long_sleeve": true, "skin": Color(0.84, 0.62, 0.46)},
+	"togar": {"hair": "short", "hair_col": Color(0.14, 0.1, 0.1), "beard": true, "shirt": Color(0.95, 0.55, 0.3), "pants": Color(0.86, 0.82, 0.7), "scarf": Color(0.25, 0.5, 0.65), "stout": 1.3, "scale": 1.12, "skin": Color(0.66, 0.46, 0.33)},
+	"nilam": {"fem": true, "hair": "long", "hair_col": Color(0.12, 0.1, 0.13), "shirt": Color(0.98, 0.95, 0.9), "skirt": true, "skirt_col": Color(0.3, 0.62, 0.74), "hem": 0.2, "scarf": Color(0.98, 0.6, 0.55), "skin": Color(0.78, 0.55, 0.4)},
 	"tejo": {"hair": "spiky", "shirt": Color(0.98, 0.66, 0.26), "scarf": Color(0.85, 0.3, 0.3), "pants": Color(0.35, 0.52, 0.7), "scale": 0.7},
 }
 # [jam mulai, x, z] — sebelum jam pertama berada di rumah
@@ -29,6 +32,9 @@ const SCHEDULE := {
 	"jaya": [[6.5, 17.2, 112.0], [17.0, 8.0, 97.0]],
 	"laras": [[8.0, -6.0, 12.0], [11.5, -32.0, 71.5], [18.0, -23.0, 47.0]],
 	"wiryo": [[7.0, -92.0, -25.0], [13.0, -84.0, 18.0]],
+	"sekar": [[7.0, -134.0, -46.0], [11.0, -150.0, -65.0], [16.0, -132.0, -53.0], [19.0, -151.0, -68.5]],
+	"togar": [[7.0, 58.5, 164.0], [12.0, 49.0, 158.0], [17.0, 47.0, 166.0]],
+	"nilam": [[8.0, 38.5, 173.0], [13.0, 45.0, 168.5], [17.5, 36.5, 172.0]],
 	"tejo": [[7.5, -11.0, 15.0], [12.0, 49.0, 41.0], [16.0, -30.0, 71.0]],
 }
 const SLEEP_H := 21.5

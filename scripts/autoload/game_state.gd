@@ -393,7 +393,7 @@ func _start_quest(qid: String) -> void:
 	if q.has("on_open"):
 		flags[str(q["on_open"])] = true
 	var ch := int(q["ch"])
-	if ch >= 1 and ch <= 10 and not flags.has("ch_%d" % ch):
+	if ((ch >= 1 and ch <= 10) or ch >= 12) and not flags.has("ch_%d" % ch):
 		flags["ch_%d" % ch] = true
 		chapter_started.emit(ch)
 	elif ch == 0:
@@ -626,8 +626,16 @@ func daily_orders() -> Array:
 		pool.append("besi")
 	if cows > 0:
 		pool.append_array(["susu", "keju"])
+	if quests_done.has("w02"):
+		pool.append_array(["beri", "buah_pinus", "wader", "selai"])
+	if quests_done.has("i05"):
+		pool.append_array(["kelapa", "baronang"])
+	if quests_done.has("w08"):
+		pool.append("kopi")
+	if quests_done.has("i09"):
+		pool.append("nanas")
 	var out: Array = []
-	var ids: Array = Content.NPCS.keys()
+	var ids: Array = Content.NPCS.keys().filter(func(n): return not n in Content.FAR_NPCS or flags.has("talk_" + n))
 	for i in 3:
 		var item: String = pool.pop_at(rng.randi() % pool.size())
 		var price := Content.sell_price(item)

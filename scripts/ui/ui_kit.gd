@@ -162,6 +162,10 @@ static func glyph(ci: CanvasItem, id: String, c: Vector2, r: float, col: Color =
 				ci.draw_rect(Rect2(c + Vector2(-r * 0.8 + i * r * 0.4, -r * 0.7), Vector2(r * 0.4, r * 0.5)), col if i % 2 == 0 else col.darkened(0.3))
 			ci.draw_rect(Rect2(c + Vector2(-r * 0.68, -r * 0.15), Vector2(r * 1.36, r * 0.9)), col)
 			ci.draw_rect(Rect2(c + Vector2(-r * 0.1, r * 0.12), Vector2(r * 0.5, r * 0.63)), Color(0, 0, 0, 0.35))
+		"boat":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.9, r * 0.25), c + Vector2(r * 0.9, r * 0.25), c + Vector2(r * 0.55, r * 0.75), c + Vector2(-r * 0.55, r * 0.75)]), col)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(r * 0.02, -r * 0.88), c + Vector2(r * 0.68, r * 0.1), c + Vector2(r * 0.02, r * 0.1)]), col)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.12, -r * 0.6), c + Vector2(-r * 0.12, r * 0.1), c + Vector2(-r * 0.6, r * 0.1)]), col)
 		"star", "bundle":
 			var pts := PackedVector2Array()
 			for i in 10:

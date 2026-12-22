@@ -97,11 +97,11 @@ func _ready() -> void:
 	_update_quest()
 
 func blocks_game() -> bool:
-	return dialogue_open or panel_open != "" or _chapter != null or _night.color.a > 0.05 or (_chat_in and _chat_in.visible)
+	return world.cutscene != "" or dialogue_open or panel_open != "" or _chapter != null or _night.color.a > 0.05 or (_chat_in and _chat_in.visible)
 
 func _sync_block() -> void:
 	var b := blocks_game()
-	hud.visible = not (dialogue_open or panel_open != "" or _chapter != null)
+	hud.visible = not (world.cutscene != "" or dialogue_open or panel_open != "" or _chapter != null)
 	if b:
 		touch.release_all()
 	var p = world.local_player()
@@ -498,7 +498,7 @@ func _show_chapter(ch: int) -> void:
 	UIUtil.place(v, Control.PRESET_CENTER, Vector2.ZERO, Vector2(820, 0))
 	c.add_child(v)
 	var d: Array = Story.CHAPTERS[ch]
-	for q in [["BAB %d" % ch, 24, UIKit.GOLD, 600], [d[0], 52, UIKit.PAPER, 700], [d[1], 25, Color(0.92, 0.86, 0.75), 400], ["Ketuk untuk mulai", 18, Color(0.75, 0.65, 0.52), 500]]:
+	for q in [["BAB %d" % ch if ch <= 10 else "CERITA BARU", 24, UIKit.GOLD, 600], [d[0], 52, UIKit.PAPER, 700], [d[1], 25, Color(0.92, 0.86, 0.75), 400], ["Ketuk untuk mulai", 18, Color(0.75, 0.65, 0.52), 500]]:
 		var l := UIKit.label(q[0], q[1], q[2], q[3])
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1041,7 +1041,7 @@ func _build_map() -> void:
 		var r := Rect2(210, 0, 520, 520)
 		c.draw_style_box(UIKit.box(UIKit.WOOD, 14), r.grow(5))
 		c.draw_texture_rect(_map_img, r, false)
-		var to := func(x: float, z: float) -> Vector2: return r.position + Vector2(x + 140.0, z + 140.0) / 280.0 * r.size
+		var to := func(x: float, z: float) -> Vector2: return r.position + Vector2(x - Terrain.X0, z - Terrain.Z0) / Terrain.SPAN * r.size
 		var f := UIKit.font(600)
 		for id in Content.PLACES:
 			var p: Array = Content.PLACES[id]
@@ -1072,23 +1072,23 @@ func _build_map() -> void:
 		c.draw_string(f, Vector2(0, 86), "Wajah: warga", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, UIKit.INK_SOFT))
 
 func _render_map() -> ImageTexture:
-	var n := 180
+	var n := 220
 	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
 	var t: Terrain = world.terrain
 	for z in n:
 		for x in n:
-			var wx := -139.0 + x * 278.0 / n
-			var wz := -139.0 + z * 278.0 / n
+			var wx := Terrain.X0 + (x + 0.5) * Terrain.SPAN / n
+			var wz := Terrain.Z0 + (z + 0.5) * Terrain.SPAN / n
 			var h := t.ground_y(wx, wz)
 			var c := Color(0.62, 0.78, 0.45)
 			if h < Terrain.WATER_Y:
 				c = Color(0.42, 0.72, 0.85).darkened(clampf((-h - 1.0) * 0.07, 0.0, 0.25))
 			elif t.road_dist(Vector2(wx, wz)) < 0.6:
 				c = Color(0.88, 0.76, 0.54)
-			elif wz > 96.0 or h < -0.5:
+			elif (wz > 96.0 and Vector2(wx, wz).distance_to(Terrain.ISLE) > Terrain.ISLE_R - 6.0) or h < -0.5:
 				c = Color(0.95, 0.87, 0.66)
-			elif wx < -70.0:
-				c = Color(0.45, 0.65, 0.38)
+			else:
+				c = c.lerp(Color(0.45, 0.65, 0.38), smoothstep(-62.0, -78.0, wx)).lerp(Color(0.34, 0.55, 0.38), smoothstep(-98.0, -122.0, wx + sin(wz * 0.12) * 6.0))
 			if h > 2.5:
 				c = c.lerp(Color(0.66, 0.6, 0.52), clampf((h - 2.5) / 7.0, 0.0, 1.0))
 			c = c.lightened(clampf((h - t.ground_y(wx + 1.5, wz + 1.5)) * -0.12, -0.12, 0.12)) if h > -1.0 else c
