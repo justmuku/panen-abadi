@@ -441,6 +441,11 @@ func _build_village() -> void:
 	_static_box(self, at(24.6, -24.4, 1.4), Vector3(3.4, 3.0, 4.4))
 	# alun-alun
 	_place(Models.prop("well"), -10, 10, 0, 2.2, 2.2, 1.4, 2)
+	# penghalang khusus kamera, supaya atap tidak menutupi layar
+	_static_box(self, at(-10, 10, 1.1), Vector3(2.0, 2.2, 2.0), 0.0, 8)
+	_static_box(self, at(-10, 10, 2.95), Vector3(3.1, 1.2, 2.5), 0.0, 8)
+	_static_box(self, at(-25.0, -3.0, 1.4), Vector3(3.0, 2.8, 1.8), -0.2, 8)
+	_static_box(self, at(L["board"][0], L["board"][1], 1.3), Vector3(2.4, 2.6, 0.5), 0.0, 8)
 	_place(Models.prop("board"), L["board"][0], L["board"][1], 0.0, 2.3, 0.4, 2.0, 2)
 	for q in [[-16.5, 11.0, PI / 2], [-10.0, 17.5, PI], [-4.0, 13.0, -PI / 2]]:
 		_place(Models.prop("bench"), q[0], q[1], q[2], 1.7, 0.6, 0.9, 2)
@@ -1810,6 +1815,7 @@ func talk_to_npc(id: String) -> void:
 	npcs[id].rig.act("talk")
 	var lp := local_player()
 	lp.face_to(npcs[id].global_position)
+	lp.talk_begin(npcs[id])
 	if first:
 		lines.append([id, def["intro"]])
 	if not GameState.daily.has("chat_" + id):
@@ -1881,6 +1887,9 @@ func dialogue_closed() -> void:
 	if _talk_id != "" and npcs.has(_talk_id):
 		npcs[_talk_id].talking = false
 	_talk_id = ""
+	var lp := local_player()
+	if lp:
+		lp.talk_end()
 
 func _upgrade_cost(tier: int) -> Dictionary:
 	return {"money": 500, "besi": 5} if tier == 2 else {"money": 2500, "emas": 5, "permata": 1}

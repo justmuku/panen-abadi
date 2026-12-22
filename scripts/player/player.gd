@@ -2,6 +2,8 @@ class_name PlayerActor
 extends CharacterBody3D
 ## Pemain: lokal (kamera + input) atau remote (interpolasi dari jaringan).
 
+const TALK_DIST := 3.7
+const TALK_PITCH := 0.2
 const SPEED_WALK := 3.2
 const SPEED_RUN := 6.4
 const GRAVITY := 20.0
@@ -23,6 +25,9 @@ var name_label: Label3D
 var cam_yaw := 0.0
 var cam_pitch := 0.42
 var cam_dist := 5.6
+var talk_to: Node3D              # lawan bicara: kamera pindah ke samping supaya keduanya terlihat
+var _talk_yaw := 0.0
+var _talk_mix := 0.0
 var move_vec := Vector2.ZERO      # dari joystick, panjang 0..1
 var frozen := false               # dialog, panel, memancing
 var busy := 0.0                   # sedang melakukan gerakan kerja
@@ -106,7 +111,7 @@ func _build_camera() -> void:
 	spring = SpringArm3D.new()
 	spring.spring_length = cam_dist
 	spring.margin = 0.25
-	spring.collision_mask = 1   # pohon & pagar (lapis 2) tidak mendorong kamera
+	spring.collision_mask = 1 | 8   # pohon & pagar (lapis 2) tidak mendorong kamera; lapis 8 khusus kamera
 	var sp := SphereShape3D.new()
 	sp.radius = 0.2
 	spring.shape = sp
@@ -126,6 +131,31 @@ func set_look_delta(dx: float, dy: float) -> void:
 	cam_yaw = wrapf(cam_yaw - dx * sens, -PI, PI)
 	cam_pitch = clampf(cam_pitch + dy * sens * 0.75, 0.02, 1.25)
 	_look_idle = 0.0
+
+## Mulai bicara: cari sudut samping yang tidak terhalang bangunan
+func talk_begin(n: Node3D) -> void:
+	talk_to = n
+	if cam_pivot == null:
+		return
+	var a := global_position
+	var b := n.global_position
+	var line := atan2(a.x - b.x, a.z - b.z)
+	var mid := (a + b) * 0.5 + Vector3(0, 1.2, 0)
+	var space := get_world_3d().direct_space_state
+	var best := -INF
+	for off in [0.95, -0.95, 0.6, -0.6, 1.3, -1.3, 0.25, -0.25]:
+		var y: float = line + off
+		var dir := Vector3(sin(y) * cos(TALK_PITCH), sin(TALK_PITCH), cos(y) * cos(TALK_PITCH))
+		var q := PhysicsRayQueryParameters3D.create(mid, mid + dir * (TALK_DIST + 0.4), 1 | 2 | 8, [get_rid()])
+		var hit := space.intersect_ray(q)
+		var free: float = TALK_DIST + 0.4 if hit.is_empty() else mid.distance_to(hit["position"])
+		var sc := free * 2.0 - absf(angle_difference(cam_yaw, y)) * 0.35 - absf(absf(off) - 0.95) * 0.5
+		if sc > best:
+			best = sc
+			_talk_yaw = y
+
+func talk_end() -> void:
+	talk_to = null
 
 func zoom(f: float) -> void:
 	cam_dist = clampf(cam_dist * f, 3.0, 11.0)
@@ -157,17 +187,22 @@ func _process(delta: float) -> void:
 		return
 	_look_idle += delta
 	var tgt := global_position + Vector3(0, 1.35, 0)
+	if is_instance_valid(talk_to):
+		# titik tengah berdua; kamera digeser turun agar wajah ada di atas kotak dialog
+		tgt = (global_position + talk_to.global_position) * 0.5 + Vector3(0, 1.2, 0)
 	var pos := cam_pivot.global_position
 	pos = pos.lerp(tgt, 1.0 - exp(-16.0 * delta))
 	if pos.distance_to(tgt) > 6.0:
 		pos = tgt
 	_shake = maxf(0.0, _shake - delta * 0.9)
 	cam_pivot.global_position = pos
-	cam_pivot.rotation.y = cam_yaw
-	spring.rotation.x = -cam_pitch
-	spring.spring_length = lerpf(spring.spring_length, cam_dist, 1.0 - exp(-8.0 * delta))
+	_talk_mix = move_toward(_talk_mix, 1.0 if talk_to else 0.0, delta * 2.6)
+	var tm := smoothstep(0.0, 1.0, _talk_mix)
+	cam_pivot.rotation.y = lerp_angle(cam_yaw, _talk_yaw, tm)
+	spring.rotation.x = -lerpf(cam_pitch, TALK_PITCH, tm)
+	spring.spring_length = lerpf(spring.spring_length, TALK_DIST if talk_to else cam_dist, 1.0 - exp(-8.0 * delta))
 	cam.h_offset = sin(Time.get_ticks_msec() * 0.07) * _shake * 0.25
-	cam.v_offset = cos(Time.get_ticks_msec() * 0.09) * _shake * 0.25
+	cam.v_offset = cos(Time.get_ticks_msec() * 0.09) * _shake * 0.25 - 0.62 * tm
 
 func _physics_process(delta: float) -> void:
 	if is_local:

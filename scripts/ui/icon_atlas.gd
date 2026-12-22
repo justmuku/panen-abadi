@@ -4,6 +4,8 @@ extends Node
 
 const CELL := 128
 const COLS := 10
+const FACE := 256         # ukuran potret
+const FACE_GAP := 1.32    # jarak antartokoh; satu baris saja supaya badan tidak masuk potret lain
 static var _index := {}
 static var _vp: SubViewport
 static var _pvp: SubViewport
@@ -40,8 +42,13 @@ func build_faces() -> void:
 	# crash pertama: coba lagi tanpa skinning GPU. crash kedua: tanpa potret.
 	if Boot.failed("tokoh") > 1:
 		return
-	_pvp = _make_view(Vector2i(1024, 768), 3)
 	var np: Array = Content.NPCS.keys()
+	_pvp = _make_view(Vector2i(int(ceil(FACE * FACE_GAP)) * np.size(), FACE), 1)
+	for c in _pvp.get_children():
+		if c is Camera3D:
+			c.environment.ambient_light_energy = 1.05   # samakan terang wajah dengan di dunia
+		elif c is DirectionalLight3D:
+			c.light_energy = 1.7
 	for i in np.size():
 		_index["npc_" + str(np[i])] = i
 		var rig := CharacterRig.new()
@@ -50,8 +57,9 @@ func build_faces() -> void:
 		look["scale"] = 1.0
 		rig.build(look)
 		rig.set_process(false)
-		rig.scale = Vector3.ONE * 1.42
-		rig.position = _cell_pos(i, 4, 3) + Vector3(0, -1.93, 0)
+		rig.shade.visible = false
+		rig.scale = Vector3.ONE * 1.22
+		rig.position = Vector3((i + 0.5 - np.size() * 0.5) * ceil(FACE * FACE_GAP) / FACE, -1.72, 0)
 		rig.rotation = Vector3(0.05, -0.28, 0)
 
 func _make_view(size: Vector2i, rows: int) -> SubViewport:
@@ -111,7 +119,8 @@ static func tex(id: String) -> Texture2D:
 	var a := AtlasTexture.new()
 	if id.begins_with("npc_"):
 		a.atlas = _pvp.get_texture()
-		a.region = Rect2((i % 4) * 256, int(i / 4) * 256, 256, 256)
+		var step := int(ceil(FACE * FACE_GAP))
+		a.region = Rect2(i * step + (step - FACE) / 2, 0, FACE, FACE)
 	else:
 		a.atlas = _vp.get_texture()
 		a.region = Rect2((i % COLS) * CELL, int(i / COLS) * CELL, CELL, CELL)

@@ -104,6 +104,21 @@ func _ready() -> void:
 		w.talk_to_npc("rina")
 		await snap("dialog", 2.6)
 		ui.close_dialogue()
+	if want("potret"):
+		IconAtlas._pvp.get_texture().get_image().save_png("%s/potret_asli.png" % dir)
+	for id in w.npcs:
+		if want("bicara_" + str(id)):
+			GameState.hour = 10.0
+			w.npcs[id].reset_day()
+			w.npcs[id]._place(w.npcs[id]._target())
+			p.global_position = w.npcs[id].global_position + Vector3(0.9, 0.1, 1.0)
+			p.cam_dist = 5.6
+			p.cam_yaw = 0.4 + PI
+			p.cam_pitch = 0.42
+			await get_tree().create_timer(0.8).timeout
+			w.talk_to_npc(str(id))
+			await snap("bicara_" + str(id), 3.5)
+			ui.close_dialogue()
 	if want("aksi"):
 		var n := 0
 		for act in ["hoe", "chop", "water", "harvest", "wave", "cheer"]:
