@@ -145,6 +145,9 @@ func _notification(what: int) -> void:
 
 func _exit_tree() -> void:
 	Boot.done()   # keluar dengan wajar
+	Models.release()
+	Fx.release()
+	IconAtlas.release()
 
 func show_menu(reason: String = "") -> void:
 	if world and is_instance_valid(world):

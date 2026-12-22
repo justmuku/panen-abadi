@@ -787,7 +787,6 @@ func _build_inventory() -> void:
 	side.add_child(UIKit.wrap(_desc(_sel_item), 17))
 	if Content.sellable(_sel_item):
 		side.add_child(UIKit.label("Harga jual %dg" % Content.sell_price(_sel_item), 17, Color(0.62, 0.42, 0.08), 600))
-	var row := HBoxContainer.new()
 	side.add_child(UIKit.label("Pasang di bilah bawah:", 16, UIKit.INK_SOFT))
 	var sg := GridContainer.new()
 	sg.columns = 4

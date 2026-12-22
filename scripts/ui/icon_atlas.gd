@@ -126,3 +126,9 @@ static func tex(id: String) -> Texture2D:
 		a.region = Rect2((i % COLS) * CELL, int(i / COLS) * CELL, CELL, CELL)
 	_cache[id] = a
 	return a
+
+static func release() -> void:
+	_cache.clear()
+	_index.clear()
+	_vp = null
+	_pvp = null

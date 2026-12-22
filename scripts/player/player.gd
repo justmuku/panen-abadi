@@ -300,7 +300,7 @@ func srv_pos(p: Vector3, y: float) -> void:
 	_has_remote_target = true
 	if MultiplayerManager.mode == "host":
 		for pid in MultiplayerManager.ready_ids():
-			if pid != peer_id and pid != s:
+			if pid != peer_id and pid != s and pid != 1:
 				rpc_id(pid, "fwd_pos", peer_id, p, y)
 
 @rpc("any_peer", "unreliable_ordered")

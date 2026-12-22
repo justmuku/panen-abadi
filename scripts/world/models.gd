@@ -1091,3 +1091,9 @@ static func soil() -> ArrayMesh:
 			k.tube([[Vector3(-0.78, 0.0, z), 0.09, 0.2, Color(1, 1, 1)], [Vector3(-0.72, 0.03, z), 0.13, 0.2, Color(1, 1, 1)], [Vector3(0.72, 0.03, z), 0.13, 0.2, Color(1, 1, 1)], [Vector3(0.78, 0.0, z), 0.09, 0.2, Color(1, 1, 1)]], 7)
 		k.box(Vector3(0, -0.02, 0), Vector3(1.62, 0.09, 1.62), Color(0.9, 0.9, 0.9))
 		return k.commit(mat()))
+
+## Lepas simpanan sebelum mesin grafis ditutup
+static func release() -> void:
+	_cache.clear()
+	_mat = null
+	_mat_char = null

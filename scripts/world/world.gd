@@ -372,6 +372,8 @@ func _build_landmarks() -> void:
 		var c := Models.node(Models.rock("deep", i % 3), at(cos(a) * 10.0, float(L["deep"][1]) + sin(a) * 10.0, -0.15), a, 1.7)
 		if absf(cos(a) * 10.0) > 4.5 or sin(a) < 0.0:
 			add_child(c)
+		else:
+			c.free()
 	for q in [[-5.0, -60.0], [6.5, -66.0], [-12.0, -84.0]]:
 		_place(Models.prop("barrel"), q[0], q[1], 0.0, 0.7, 0.7, 1.0, 2)
 	var dl := OmniLight3D.new()

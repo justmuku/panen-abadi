@@ -118,6 +118,7 @@ jobs:
           grep -E "MPSMOKE" /tmp/join.log || tail -30 /tmp/join.log
           if [ "$JOIN_RC" -ne 0 ] || [ "$HOST_RC" -ne 0 ]; then
             echo "Multiplayer smoke gagal (host=$HOST_RC join=$JOIN_RC)"
+            echo "--- host"; tail -60 /tmp/host.log; echo "--- join"; tail -40 /tmp/join.log
             exit 1
           fi
           echo "Multiplayer smoke OK"

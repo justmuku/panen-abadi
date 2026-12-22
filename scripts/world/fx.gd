@@ -47,3 +47,7 @@ static func blob() -> ArrayMesh:
 		_blob = st.commit()
 		_blob.surface_set_material(0, m)
 	return _blob
+
+static func release() -> void:
+	_mats.clear()
+	_blob = null
