@@ -64,12 +64,13 @@ var cows := 0
 var cows_fed := false
 
 # --- Pengaturan perangkat ---
-var settings := {"sens": 1.0, "quality": 1, "shake": true, "follow": true, "ui": 1.0, "lefty": false}
+var settings := {"sens": 1.0, "quality": 1, "shake": true, "follow": true, "ui": 1.0, "lefty": false, "shadow": true}
 
 var _last_tick := -1
 
 func _ready() -> void:
 	_setup_input()
+	settings["shadow"] = not Boot.mobile()
 	load_settings()
 
 func load_settings() -> void:

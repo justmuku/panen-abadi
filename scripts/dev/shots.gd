@@ -20,6 +20,11 @@ func _ready() -> void:
 	if a.size() > i + 2:
 		only = a[i + 2].split(",")
 	var m := get_parent()
+	if want("latar"):
+		await get_tree().create_timer(1.2).timeout
+		m.menu.visible = false
+		await snap("latar", 0.3)
+		m.menu.visible = true
 	if want("menu"):
 		await snap("menu", 1.5)
 	var t0 := Time.get_ticks_msec()

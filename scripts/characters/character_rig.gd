@@ -16,6 +16,7 @@ const ACT_TOOL := {"hoe": "cangkul", "chop": "kapak", "mine": "linggis", "water"
 var skel: Skeleton3D
 var body: MeshInstance3D
 var tool_node: MeshInstance3D
+var shade: MeshInstance3D
 var speed := 0.0            # m/dtk, dipakai siklus langkah
 var airborne := false
 var fishing := false
@@ -43,7 +44,7 @@ func build(look: Dictionary) -> void:
 	body = MeshInstance3D.new()
 	var key := "char" + str(hash(JSON.stringify(look)))
 	body.mesh = Models.cached(key, _make_mesh.bind(look))
-	if Boot.failed("tokoh") > 0 or Boot.failed("latar") > 0 or Boot.failed("dunia") > 1:
+	if Boot.rigid():
 		_build_rigid(key)
 	else:
 		body.skin = skel.create_skin_from_rest_transforms()
@@ -56,6 +57,11 @@ func build(look: Dictionary) -> void:
 	tool_node = MeshInstance3D.new()
 	tool_node.position = Vector3(-0.02, -0.25, 0.0)
 	ba.add_child(tool_node)
+	shade = Models.node(Fx.blob(), Vector3(0, 0.05, 0), 0.0, 0.48)
+	shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shade.visibility_range_end = 50.0
+	shade.visible = not Boot.real_shadows()
+	add_child(shade)
 	_t = randf() * 5.0
 	scale = Vector3.ONE * float(look.get("scale", 1.0))
 

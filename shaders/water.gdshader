@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert, specular_schlick_ggx;
-global uniform float snow_amount;
+uniform float snow_amount;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform vec2 flow = vec2(0.0, 1.0);
 uniform float is_sea = 0.0;

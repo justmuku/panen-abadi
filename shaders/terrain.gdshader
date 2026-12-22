@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode cull_back, diffuse_lambert, specular_disabled;
-global uniform vec4 grass_tint : source_color;
-global uniform float snow_amount;
+uniform vec4 grass_tint : source_color;
+uniform float snow_amount;
 uniform sampler2D splat : filter_linear, repeat_disable; // R jalan, G pasir, B tanah
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform float world_size = 280.0;

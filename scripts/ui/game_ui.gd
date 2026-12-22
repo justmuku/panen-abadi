@@ -1133,6 +1133,7 @@ func _build_settings() -> void:
 
 static func build_settings(body: VBoxContainer, changed: Callable) -> void:
 	for s in [["quality", "Grafis", "Turunkan kalau HP terasa panas atau patah-patah.", [[0, "Hemat"], [1, "Seimbang"], [2, "Indah"]]],
+		["shadow", "Bayangan", "Halus belum tentu jalan di semua HP. Kalau game tertutup sendiri, setelan ini kembali ke Ringan." if Boot.mobile() else "", [[false, "Ringan"], [true, "Halus"]]],
 		["sens", "Kecepatan kamera", "", [[0.6, "Pelan"], [1.0, "Sedang"], [1.5, "Cepat"], [2.1, "Kilat"]]],
 		["ui", "Ukuran tombol", "", [[0.85, "Kecil"], [1.0, "Sedang"], [1.2, "Besar"]]],
 		["lefty", "Letak joystick", "", [[false, "Kiri"], [true, "Kanan"]]],
@@ -1164,6 +1165,11 @@ static func build_settings(body: VBoxContainer, changed: Callable) -> void:
 				else:
 					GameState.settings[key] = val
 				GameState.save_settings()
+				if key == "shadow":
+					Boot.fails.erase("bayangan")
+					if val:
+						Boot.begin("bayangan")
+						body.get_tree().create_timer(4.0).timeout.connect(Boot.done)
 				changed.call(), Vector2(108, 52), 17))
 
 # ===========================================================================

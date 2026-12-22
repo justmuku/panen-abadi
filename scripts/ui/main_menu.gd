@@ -18,6 +18,14 @@ func _ready() -> void:
 	UIUtil.fill(self)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	theme = UIKit.theme()
+	if get_parent().backdrop == null and DisplayServer.get_name() != "headless":
+		var bg := TextureRect.new()
+		bg.texture = preload("res://assets/gambar/beranda.jpg")
+		bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		UIUtil.fill(bg)
+		add_child(bg)
 
 	var title_box := VBoxContainer.new()
 	UIUtil.place(title_box, Control.PRESET_TOP_LEFT, Vector2(70, 34), Vector2(520, 0))

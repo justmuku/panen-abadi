@@ -144,12 +144,15 @@ func build() -> void:
 	var img := fn.get_seamless_image(128, 128)
 	img.generate_mipmaps()
 	noise_tex = ImageTexture.create_from_image(img)
-	mat = ShaderMaterial.new()
-	mat.shader = preload("res://shaders/terrain.gdshader")
-	mat.set_shader_parameter("noise_tex", noise_tex)
-	mat.set_shader_parameter("splat", _splat())
-	mat.set_shader_parameter("world_size", half * 2.0)
-	mesh.surface_set_material(0, mat)
+	if Boot.plain("medan"):
+		mesh.surface_set_material(0, _plain_ground(mesh, arr))
+	else:
+		mat = Fx.add(ShaderMaterial.new())
+		mat.shader = preload("res://shaders/terrain.gdshader")
+		mat.set_shader_parameter("noise_tex", noise_tex)
+		mat.set_shader_parameter("splat", _splat())
+		mat.set_shader_parameter("world_size", half * 2.0)
+		mesh.surface_set_material(0, mat)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -160,6 +163,47 @@ func build() -> void:
 	body.add_child(cs)
 	add_child(body)
 	_water()
+
+## Cadangan tanpa shader khusus: gambar tanah dilukis ke satu tekstur biasa
+func _plain_ground(mesh: ArrayMesh, arr: Array) -> Material:
+	var sp := _splat().get_image()
+	var n := sp.get_width()
+	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
+	for z in n:
+		for x in n:
+			var s := sp.get_pixel(x, z)
+			var wx := x - half + 0.5
+			var wz := z - half + 0.5
+			var c := Color(0.5, 0.7, 0.34).darkened(0.1 + _noise.get_noise_2d(wx * 6.0, wz * 6.0) * 0.25)
+			c = c.lerp(Color(0.92, 0.84, 0.62), s.g)
+			if slope(wx, wz) > 0.8:
+				c = Color(0.58, 0.56, 0.54)
+			c = c.lerp(Color(0.5, 0.38, 0.26), smoothstep(0.35, 0.65, s.b)).lerp(Color(0.72, 0.58, 0.4), smoothstep(0.35, 0.62, s.r))
+			img.set_pixel(x, z, c)
+	var uv := PackedVector2Array()
+	for v in arr[Mesh.ARRAY_VERTEX]:
+		uv.append(Vector2(v.x, v.z) / (half * 2.0) + Vector2(0.5, 0.5))
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	mesh.clear_surfaces()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	m.roughness = 1.0
+	return m
+
+static func water_material(noise: Texture2D, sea: bool) -> Material:
+	if Boot.plain("air"):
+		var sm := StandardMaterial3D.new()
+		sm.albedo_color = Color(0.22, 0.6, 0.72, 0.85)
+		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sm.roughness = 0.2
+		return sm
+	var m := Fx.add(ShaderMaterial.new())
+	m.shader = preload("res://shaders/water.gdshader")
+	m.set_shader_parameter("noise_tex", noise)
+	m.set_shader_parameter("flow", Vector2(0.15, -0.6) if sea else Vector2(0.0, 1.4))
+	m.set_shader_parameter("is_sea", 1.0 if sea else 0.0)
+	return m
 
 func _splat() -> ImageTexture:
 	var s := int(half * 2.0)
@@ -233,14 +277,9 @@ func _water() -> void:
 				var a := iz * (nx + 1) + ix
 				for q in [a, a + 1, a + nx + 2, a, a + nx + 2, a + nx + 1]:
 					st.add_index(q)
-		var m := ShaderMaterial.new()
-		m.shader = preload("res://shaders/water.gdshader")
-		m.set_shader_parameter("noise_tex", noise_tex)
-		m.set_shader_parameter("flow", Vector2(0.15, -0.6) if sea else Vector2(0.0, 1.4))
-		m.set_shader_parameter("is_sea", 1.0 if sea else 0.0)
 		var mi := MeshInstance3D.new()
 		mi.mesh = st.commit()
-		mi.material_override = m
+		mi.material_override = water_material(noise_tex, sea)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 

@@ -7,10 +7,10 @@ var _t := 0.0
 var _rigs: Array = []
 
 func _ready() -> void:
-	RenderingServer.global_shader_parameter_set("leaf_tint", Color(0.42, 0.66, 0.22))
-	RenderingServer.global_shader_parameter_set("grass_tint", Color(0.36, 0.56, 0.2))
-	RenderingServer.global_shader_parameter_set("snow_amount", 0.0)
-	RenderingServer.global_shader_parameter_set("night_glow", 0.55)
+	Fx.put("leaf_tint", Color(0.42, 0.66, 0.22))
+	Fx.put("grass_tint", Color(0.36, 0.56, 0.2))
+	Fx.put("snow_amount", 0.0)
+	Fx.put("night_glow", 0.55)
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR

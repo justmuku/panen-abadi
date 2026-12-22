@@ -4,8 +4,8 @@ extends RefCounted
 ## Semua mesh dibuat sekali lalu disimpan di cache.
 
 static var _cache := {}
-static var _mat: ShaderMaterial
-static var _mat_char: ShaderMaterial
+static var _mat: Material
+static var _mat_char: Material
 
 const WOOD := Color(0.5, 0.34, 0.2)
 const WOOD_D := Color(0.36, 0.24, 0.15)
@@ -14,18 +14,27 @@ const STONE := Color(0.58, 0.57, 0.56)
 const LEAF_C := Color(0.42, 0.62, 0.3)
 const GREEN := Color(0.33, 0.58, 0.24)
 
-static func mat() -> ShaderMaterial:
+static func mat() -> Material:
 	if _mat == null:
-		_mat = ShaderMaterial.new()
-		_mat.shader = preload("res://shaders/world.gdshader")
+		_mat = _make_mat(1.0)
 	return _mat
 
-static func mat_char() -> ShaderMaterial:
+static func mat_char() -> Material:
 	if _mat_char == null:
-		_mat_char = ShaderMaterial.new()
-		_mat_char.shader = preload("res://shaders/world.gdshader")
-		_mat_char.set_shader_parameter("snow_mul", 0.0)
+		_mat_char = _make_mat(0.0)
 	return _mat_char
+
+static func _make_mat(snow: float) -> Material:
+	if Boot.plain("bahan"):
+		var sm := StandardMaterial3D.new()
+		sm.vertex_color_use_as_albedo = true
+		sm.vertex_color_is_srgb = true
+		sm.roughness = 0.9
+		return sm
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://shaders/world.gdshader")
+	m.set_shader_parameter("snow_mul", snow)
+	return Fx.add(m)
 
 static func cached(key: String, fn: Callable) -> ArrayMesh:
 	if not _cache.has(key):

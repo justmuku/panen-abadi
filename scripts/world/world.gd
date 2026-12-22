@@ -63,6 +63,7 @@ var _house_body: StaticBody3D
 var _house_lvl := -1
 var _grass: Array = []
 var _puff: Mesh
+var _blobs: MultiMeshInstance3D
 var _sleeping := false
 var _talk_id := ""
 
@@ -78,6 +79,7 @@ func _ready() -> void:
 	_build_rocks()
 	_build_grass()
 	_build_fx()
+	_build_blobs()
 	players_root = Node3D.new()
 	players_root.name = "Players"
 	add_child(players_root)
@@ -130,13 +132,13 @@ func _build_sky() -> void:
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_white = 1.6
-	env.fog_enabled = true
+	env.fog_enabled = Boot.failed("dunia") < 2
 	env.fog_density = 0.0042
 	env.fog_sky_affect = 0.0
 	env_node.environment = env
 	add_child(env_node)
 	sun = DirectionalLight3D.new()
-	sun.shadow_enabled = true
+	sun.shadow_enabled = false   # diatur di apply_quality
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.shadow_blur = 1.4
 	sun.shadow_bias = 0.06
@@ -156,6 +158,7 @@ func _build_sky() -> void:
 	sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	sky.custom_aabb = AABB(Vector3.ONE * -400, Vector3.ONE * 800)
 	add_child(sky)
+	sky.visible = not Boot.plain("langit")
 
 func _update_sky() -> void:
 	var t := GameState.hour
@@ -182,12 +185,17 @@ func _update_sky() -> void:
 	sky_mat.set_shader_parameter("cloud_col", Color(0.13, 0.16, 0.28).lerp(Color(1, 1, 1) if not wet else Color(0.72, 0.75, 0.8), day).lerp(Color(1.0, 0.72, 0.58), dusk * 0.6))
 	var env := env_node.environment
 	env.fog_light_color = hor
+	env.background_color = hor.lerp(top, 0.35)
 	env.fog_density = 0.008 if wet else 0.0036
 	env.ambient_light_color = Color(0.42, 0.5, 0.8).lerp(Color(0.72, 0.82, 0.95), day).lerp(Color(0.95, 0.72, 0.62), dusk * 0.4)
 	env.ambient_light_energy = lerpf(0.72, 0.62, day)
-	RenderingServer.global_shader_parameter_set("night_glow", smoothstep(0.35, 0.8, night))
+	if not sun.shadow_enabled:
+		# tanpa bayangan nyata, OpenGL menjumlahkan cahaya lebih redup; samakan terangnya
+		sun.light_energy *= lerpf(1.1, 1.75, day)
+		env.ambient_light_energy *= lerpf(1.15, 1.5, day)
+	Fx.put("night_glow", smoothstep(0.35, 0.8, night))
 	for l in lamps:
-		l.visible = night > 0.5 and int(GameState.settings["quality"]) > 0
+		l.visible = night > 0.5 and int(GameState.settings["quality"]) > 0 and not Boot.plain("lampu")
 	if beacon:
 		beacon.visible = night > 0.4 and GameState.wflags.has("mercusuar")
 
@@ -195,16 +203,25 @@ func apply_quality() -> void:
 	var bad := Boot.failed("dunia") > 0   # pernah crash di HP ini
 	var q := 0 if bad else int(GameState.settings["quality"])
 	var vp := get_viewport()
-	vp.scaling_3d_scale = [0.6, 0.8, 1.0][q] if not bad else 1.0
+	# HP: gambar penuh langsung ke layar, tanpa buffer tambahan, kecuali di mode Hemat
+	vp.scaling_3d_scale = ([0.7, 1.0, 1.0] if Boot.mobile() else [0.6, 0.8, 1.0])[q] if not bad else 1.0
 	# MSAA di OpenGL ES bergantung driver; di HP dimatikan supaya aman
-	vp.msaa_3d = Viewport.MSAA_DISABLED if OS.has_feature("mobile") else [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
-	sun.shadow_enabled = q > 0
+	vp.msaa_3d = Viewport.MSAA_DISABLED if Boot.mobile() else [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
+	var real := q > 0 and Boot.real_shadows()
+	sun.shadow_enabled = real
+	_blobs.visible = not real
+	for r in find_children("*", "CharacterRig", true, false):
+		r.shade.visible = not real
+	for a in chicken_nodes + cow_nodes:
+		a.get_node("Teduh").visible = not real
 	sun.directional_shadow_max_distance = [20.0, 36.0, 60.0][q]
-	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][q], true)
+	_update_sky.call_deferred()
+	if real:
+		RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][q], true)
 	for g in _grass:
 		g.visible = q > 0
 		g.visibility_range_end = 38.0 if q < 2 else 60.0
-	RenderingServer.global_shader_parameter_set("wind_power", 1.0 if q > 0 else 0.0)
+	Fx.put("wind_power", 1.0 if q > 0 else 0.0)
 
 # ===========================================================================
 # Bangunan
@@ -644,7 +661,45 @@ func _build_forest() -> void:
 			b.visibility_range_end = 60.0
 			add_child(b)
 
+## Bayangan ringan untuk semua benda diam, satu kali gambar
+func _build_blobs() -> void:
+	var list: Array = []
+	for i in tree_nodes.size():
+		list.append([tree_nodes[i].position, 2.0 * tree_nodes[i].scale.x, 2.0 * tree_nodes[i].scale.x])
+	for i in rock_nodes.size():
+		list.append([rock_nodes[i].position, 1.1, 1.0])
+	for b in _blocks:
+		var r: Rect2 = b
+		if r.size.x > 1.7:
+			var c := r.get_center()
+			list.append([at(c.x, c.y), r.size.x * 0.72, r.size.y * 0.78])
+	for i in orchard.size():
+		list.append([orchard[i].position, 2.2, 2.2])
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = Fx.blob()
+	mm.instance_count = list.size()
+	for i in list.size():
+		var p: Vector3 = list[i][0]
+		var n := Vector3(gy(p.x - 0.8, p.z) - gy(p.x + 0.8, p.z), 1.6, gy(p.x, p.z - 0.8) - gy(p.x, p.z + 0.8)).normalized()
+		var q := Quaternion(Vector3.UP, n)
+		mm.set_instance_transform(i, Transform3D(Basis(q) * Basis.from_scale(Vector3(list[i][1], 1, list[i][2])), Vector3(p.x, gy(p.x, p.z), p.z) + n * 0.09))
+	_blobs = MultiMeshInstance3D.new()
+	_blobs.multimesh = mm
+	_blobs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_blobs)
+
+func _blob_show(i: int, on: bool) -> void:
+	if _blobs == null:
+		return
+	var t := _blobs.multimesh.get_instance_transform(i)
+	var hidden := t.origin.y < -500.0
+	if hidden == on:
+		t.origin.y += 1000.0 if on else -1000.0
+		_blobs.multimesh.set_instance_transform(i, t)
+
 func _set_tree(i: int, alive: bool, fell: bool = false) -> void:
+	_blob_show(i, alive)
 	var t: MeshInstance3D = tree_nodes[i]
 	var body := t.get_child(0) as StaticBody3D
 	(body.get_child(0) as CollisionShape3D).set_deferred("disabled", not alive)
@@ -714,6 +769,7 @@ func _build_rocks() -> void:
 		_blocks.append(Rect2(p.x - 0.8, p.y - 0.8, 1.6, 1.6))
 
 func _set_rock(i: int, alive: bool) -> void:
+	_blob_show(tree_nodes.size() + i, alive)
 	var r: Node3D = rock_nodes[i]
 	r.visible = alive
 	((r.get_child(0) as Node).get_child(0) as CollisionShape3D).set_deferred("disabled", not alive)
@@ -953,6 +1009,7 @@ func _refresh_animals() -> void:
 		var ch := Models.node(Models.chicken([Color(0.98, 0.95, 0.9), Color(0.8, 0.5, 0.3), Color(0.45, 0.35, 0.32)][i % 3]))
 		ch.position = at(float(L["coop"][0]) + randf_range(-4, 4), float(L["coop"][1]) + randf_range(3.5, 6.0))
 		ch.visibility_range_end = 60.0
+		_animal_shade(ch, 0.36)
 		add_child(ch)
 		chicken_nodes.append(ch)
 	while cow_nodes.size() < mini(GameState.cows, 6):
@@ -961,8 +1018,16 @@ func _refresh_animals() -> void:
 		cow.add_child(head)
 		cow.position = at(float(L["barn"][0]) + randf_range(-5, 5), float(L["barn"][1]) + randf_range(5.0, 9.0))
 		cow.visibility_range_end = 80.0
+		_animal_shade(cow, 1.05)
 		add_child(cow)
 		cow_nodes.append(cow)
+
+func _animal_shade(n: Node3D, r: float) -> void:
+	var s := Models.node(Fx.blob(), Vector3(0, 0.05, 0), 0.0, r)
+	s.name = "Teduh"
+	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	s.visible = not sun.shadow_enabled
+	n.add_child(s)
 
 func _animate_animals(delta: float) -> void:
 	var L: Dictionary = Content.LAYOUT
@@ -982,7 +1047,7 @@ func _animate_animals(delta: float) -> void:
 				n.position = at(n.position.x + step.x, n.position.z + step.z, absf(sin(ph * 11.0)) * (0.05 if herd[2] > 1.0 else 0.025))
 				n.rotation.y = lerp_angle(n.rotation.y, atan2(d.x, d.z), 1.0 - exp(-6.0 * delta))
 				n.rotation.z = sin(ph * 11.0) * (0.09 if herd[2] > 1.0 else 0.02)
-				if n.get_child_count() > 0:
+				if n.get_child_count() > 1:
 					(n.get_child(0) as Node3D).rotation.x = sin(ph * 5.0) * 0.06
 			elif d.length() <= 0.15:
 				n.set_meta("wait", randf_range(1.5, 6.0))
@@ -991,7 +1056,7 @@ func _animate_animals(delta: float) -> void:
 			else:
 				# mematuk / merumput
 				n.rotation.z = 0.0
-				if n.get_child_count() > 0:
+				if n.get_child_count() > 1:
 					(n.get_child(0) as Node3D).rotation.x = lerpf((n.get_child(0) as Node3D).rotation.x, 0.75 + sin(ph * 6.0) * 0.06, 0.05)
 				else:
 					n.rotation.x = maxf(0.0, sin(ph * 5.0)) * 0.55
@@ -1207,9 +1272,9 @@ func _apply_season() -> void:
 		"winter":
 			leaf = Color(0.55, 0.62, 0.6)
 			grass = Color(0.42, 0.48, 0.34)
-	RenderingServer.global_shader_parameter_set("leaf_tint", leaf)
-	RenderingServer.global_shader_parameter_set("grass_tint", grass)
-	RenderingServer.global_shader_parameter_set("snow_amount", 0.9 if GameState.season_key() == "winter" else 0.0)
+	Fx.put("leaf_tint", leaf)
+	Fx.put("grass_tint", grass)
+	Fx.put("snow_amount", 0.9 if GameState.season_key() == "winter" else 0.0)
 	for i in orchard.size():
 		orchard[i].get_node("Buah").visible = GameState.season_key() == ("summer" if i == 1 else "autumn") and not GameState.daily.has("orch_%d" % i)
 

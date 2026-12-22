@@ -53,16 +53,87 @@ func _staged_boot() -> void:
 	c.add_child(l)
 	var atlas := IconAtlas.new()
 	add_child(atlas)
-	for s in [["ikon", "Menata barang...", atlas.build_items], ["tokoh", "Membangunkan warga...", atlas.build_faces], ["latar", "Menyapu halaman...", _make_backdrop]]:
+	var steps := [["ikon", "Menata barang...", atlas.build_items], ["tokoh", "Membangunkan warga...", atlas.build_faces]]
+	if not Boot.passed:
+		# hanya sekali per versi: coba tiap jenis bahan di ruang kecil sebelum dipakai
+		for t in [["bahan", "Mengecat rumah..."], ["medan", "Meratakan jalan..."], ["air", "Mengisi sungai..."], ["langit", "Menggantung awan..."], ["lampu", "Menyalakan lampu..."]]:
+			if Boot.failed(t[0]) == 0:
+				steps.append([t[0], t[1], _gpu_test.bind(t[0])])
+	if Boot.failed("bayangan") > 0 and GameState.settings["shadow"]:
+		GameState.settings["shadow"] = false
+		GameState.save_settings()
+	for s in steps:
 		l.text = s[1]
 		await _frames(2)
 		Boot.begin(s[0])
 		(s[2] as Callable).call()
-		await _frames(5)
+		await _frames(6)
 		Boot.done()
+		if _test_vp:
+			_test_vp.queue_free()
+			_test_vp = null
+	Boot.passed = true
+	Boot.done()
+	Boot.begin("")
 	c.queue_free()
 
+var _test_vp: SubViewport
+
+## Gambar contoh kecil dengan kondisi sama seperti di dunia: kabut, cahaya, dan bahan aslinya.
+func _gpu_test(kind: String) -> void:
+	var v := SubViewport.new()
+	v.size = Vector2i(256, 256)
+	v.own_world_3d = true
+	v.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_test_vp = v
+	add_child(v)
+	var cam := Camera3D.new()
+	cam.position = Vector3(0, 1.5, 5)
+	v.add_child(cam)
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.fog_enabled = true
+	cam.environment = env
+	var sun := DirectionalLight3D.new()
+	sun.rotation.x = -0.8
+	v.add_child(sun)
+	var img := Image.create(16, 16, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.5, 0.5, 0.5))
+	var tex := ImageTexture.create_from_image(img)
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(6, 6)
+	mi.mesh = pm
+	match kind:
+		"bahan": mi.mesh = Models.tree(0)
+		"medan":
+			var m := Fx.add(ShaderMaterial.new())
+			m.shader = preload("res://shaders/terrain.gdshader")
+			m.set_shader_parameter("noise_tex", tex)
+			m.set_shader_parameter("splat", tex)
+			mi.material_override = m
+		"air": mi.material_override = Terrain.water_material(tex, true)
+		"langit":
+			var sm := SphereMesh.new()
+			sm.radius = 50.0
+			sm.height = 100.0
+			mi.mesh = sm
+			var m2 := ShaderMaterial.new()
+			m2.shader = preload("res://shaders/sky.gdshader")
+			m2.set_shader_parameter("noise_tex", tex)
+			mi.material_override = m2
+		"lampu":
+			mi.mesh = Models.prop("lamp")
+			var o := OmniLight3D.new()
+			o.position = Vector3(1, 2, 1)
+			v.add_child(o)
+	v.add_child(mi)
+
 func _make_backdrop() -> void:
+	if Boot.mobile():
+		return   # HP memakai gambar latar supaya beranda cepat terbuka
 	if backdrop == null and Boot.failed("latar") == 0:
 		backdrop = preload("res://scripts/ui/menu_backdrop.gd").new()
 		add_child(backdrop)
@@ -96,7 +167,7 @@ func _start_world() -> void:
 	if backdrop:
 		backdrop.queue_free()
 		backdrop = null
-	Boot.begin("dunia")
+	Boot.begin("bayangan" if Boot.mobile() and Boot.real_shadows() else "dunia")
 	get_tree().create_timer(4.0).timeout.connect(Boot.done)
 	world = WorldScript.new()
 	world.name = "World"

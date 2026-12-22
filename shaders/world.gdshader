@@ -2,10 +2,10 @@ shader_type spatial;
 render_mode cull_back, diffuse_lambert_wrap, specular_disabled;
 // Dipakai semua model: warna dari vertex, UV.x = jenis permukaan, UV.y = kekuatan angin.
 // UV.x: 0 biasa, 1 daun musiman, 2 lampu/jendela (menyala malam), 3 selalu bercahaya
-global uniform vec4 leaf_tint : source_color;
-global uniform float snow_amount;
-global uniform float night_glow;
-global uniform float wind_power;
+uniform vec4 leaf_tint : source_color;
+uniform float snow_amount;
+uniform float night_glow;
+uniform float wind_power;
 uniform float snow_mul = 1.0;
 varying vec3 w_normal;
 varying vec2 info;
