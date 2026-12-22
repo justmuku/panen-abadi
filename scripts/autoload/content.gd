@@ -67,7 +67,7 @@ const PLACES := {
 	"hutan": ["Hutan Barat", -88.0, 16.0, 18.0],
 	"kandang": ["Kandang Sapi", 84.0, 52.0, 9.0],
 	"pinus": ["Hutan Pinus", -138.0, -50.0, 14.0],
-	"air_terjun": ["Air Terjun", -158.0, -74.0, 14.0],
+	"air_terjun": ["Air Terjun", -153.5, -68.5, 14.0],
 	"pulau": ["Pulau Kelapa", 46.0, 160.0, 14.0],
 	"puncak": ["Puncak Pulau", 64.0, 184.0, 6.0],
 }

@@ -35,7 +35,12 @@ func _ready() -> void:
 		print("STAT lama hari %d kayu %d pohon %d misi %s" % [GameState.day, GameState.count_item("kayu"), GameState.trees.size(), GameState.quests_active])
 		get_tree().quit()
 		return
-	m.start_single("Muku")
+	var sd := a.find("--seed")
+	if sd >= 0:
+		GameState.new_game("Muku", int(a[sd + 1]))
+		m._start_world()
+	else:
+		m.start_single("Muku")
 	print("STAT muat dunia %d ms" % (Time.get_ticks_msec() - t0))
 	var w = m.world
 	var ui = w.ui
