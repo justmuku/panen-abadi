@@ -58,13 +58,12 @@ git remote add origin https://github.com/USERNAME/repo-kamu.git
 git push -u origin main
 ```
 
-### Langkah2 — ambil APK
-1. Buka tab **Actions** di repo GitHub
-2. Tunggu workflow **🤖 Build Game** selesai (±5-10 menit pertama)
-3. Buka run terakhir → bagian **Artifacts** → unduh `PanenAbadi-build`
-4. Di dalamnya ada **`PanenAbadi.apk`** — install di HP (izinkan "sumber tidak dikenal")
+### Langkah 2 — ambil APK
+Setiap push ke `main` otomatis dites, dibuild, lalu dirilis. APK terbaru selalu ada di:
 
-> Setelah itu **setiap push** ke `main`/`master` akan build ulang, dan **push tag `v*`** (mis. `v1.1.0`) otomatis membuat **GitHub Release** berisi APK.
+**[Unduh PanenAbadi.apk](https://github.com/justmuku/panen-abadi/releases/latest/download/PanenAbadi.apk)**
+
+Push tag `v*` (mis. `v2.1.0`) membuat rilis dengan nama versi itu.
 
 ### Langkah3 (penting!) — keystore tetap supaya bisa update APK
 Kalau kamu tidak mengatur apa pun, CI membuat keystore baru tiap build → **APK lama tidak bisa di-update** (harus uninstall dulu).

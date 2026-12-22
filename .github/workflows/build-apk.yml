@@ -78,6 +78,15 @@ jobs:
           echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=$GODOT_ANDROID_KEYSTORE_RELEASE_USER" >> "$GITHUB_ENV"
           echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD" >> "$GITHUB_ENV"
 
+      - name: 🔢 Nomor versi
+        run: |
+          # Tag v* memakai nama tag; push ke main memakai versi dari preset + nomor build
+          BASE=$(grep -m1 '^version/name=' export_presets.cfg | cut -d'"' -f2 | cut -d. -f1,2)
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then VER="${GITHUB_REF_NAME#v}"; else VER="$BASE.${GITHUB_RUN_NUMBER}"; fi
+          sed -i "s|^version/name=.*|version/name=\"$VER\"|; s|^version/code=.*|version/code=$((100 + GITHUB_RUN_NUMBER))|" export_presets.cfg
+          grep '^version/' export_presets.cfg
+          echo "APP_VERSION=$VER" >> "$GITHUB_ENV"
+
       - name: 📦 Import proyek
         run: |
           godot --headless --path . --import || godot --headless --path . --editor --quit
@@ -143,11 +152,18 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: 🚀 Buat Release (hanya saat tag v*)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: 🚀 Rilis APK (push ke main atau tag v*)
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            build/*.apk
-            build/*.tar.gz
+          tag_name: v${{ env.APP_VERSION }}
+          target_commitish: ${{ github.sha }}
+          name: Panen Abadi v${{ env.APP_VERSION }}
+          make_latest: true
+          fail_on_unmatched_files: true
+          files: build/PanenAbadi.apk
+          body: |
+            **Unduh `PanenAbadi.apk` di bawah, lalu pasang di HP Android.**
+
+            Kalau muncul "Aplikasi tidak terpasang", hapus dulu versi lamanya. Simpanan game ikut terhapus.
           generate_release_notes: true
