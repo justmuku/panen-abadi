@@ -18,6 +18,13 @@ static func all_ids() -> Array:
 	return ids
 
 func _ready() -> void:
+	if DisplayServer.get_name() == "headless":
+		build_items()
+		build_faces()
+
+func build_items() -> void:
+	if Boot.failed("ikon") > 0:
+		return
 	var ids := all_ids()
 	_vp = _make_view(Vector2i(CELL * COLS, CELL * COLS), COLS)
 	for i in ids.size():
@@ -28,6 +35,11 @@ func _ready() -> void:
 			n.rotation = Vector3(0.38, -0.45, 0)
 		n.scale = Vector3.ONE * (0.92 if not Content.FISH.has(ids[i]) else 0.78)
 		_vp.add_child(n)
+
+func build_faces() -> void:
+	# crash pertama: coba lagi tanpa skinning GPU. crash kedua: tanpa potret.
+	if Boot.failed("tokoh") > 1:
+		return
 	_pvp = _make_view(Vector2i(1024, 768), 3)
 	var np: Array = Content.NPCS.keys()
 	for i in np.size():
@@ -47,7 +59,7 @@ func _make_view(size: Vector2i, rows: int) -> SubViewport:
 	v.size = size
 	v.transparent_bg = true
 	v.own_world_3d = true
-	v.msaa_3d = Viewport.MSAA_4X
+	v.msaa_3d = Viewport.MSAA_DISABLED if OS.has_feature("mobile") else Viewport.MSAA_4X
 	v.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(v)
 	var cam := Camera3D.new()
@@ -72,11 +84,29 @@ func _make_view(size: Vector2i, rows: int) -> SubViewport:
 func _cell_pos(i: int, cols: int, rows: int) -> Vector3:
 	return Vector3((i % cols) + 0.5 - cols * 0.5, rows * 0.5 - int(i / cols) - 0.5, 0)
 
+## Pengganti sederhana kalau ikon 3D tidak bisa dibuat di HP ini
+static func _plain(id: String) -> Texture2D:
+	var col := Content.item_color(id)
+	if id.begins_with("npc_"):
+		col = Content.col(Content.NPCS[id.substr(4)]["color"])
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.78, 0.86])
+	g.colors = PackedColorArray([col.lightened(0.25), col, Color(col, 0.0)])
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(0.5, 0.5)
+	t.fill_to = Vector2(1.0, 0.5)
+	t.width = 96
+	t.height = 96
+	_cache[id] = t
+	return t
+
 static func tex(id: String) -> Texture2D:
 	if _cache.has(id):
 		return _cache[id]
-	if not _index.has(id) or _vp == null:
-		return null
+	if not _index.has(id) or (_pvp if id.begins_with("npc_") else _vp) == null:
+		return _plain(id)
 	var i: int = _index[id]
 	var a := AtlasTexture.new()
 	if id.begins_with("npc_"):

@@ -9,7 +9,11 @@ var menu: Control = null
 var backdrop: Node3D = null
 
 func _ready() -> void:
-	add_child(IconAtlas.new())
+	Boot.init()
+	if DisplayServer.get_name() == "headless":
+		add_child(IconAtlas.new())
+	else:
+		await _staged_boot()
 	show_menu()
 	# host menutup room: kembali ke menu supaya simpanan pribadi tidak tertimpa dunia host
 	MultiplayerManager.kicked.connect(func(r):
@@ -29,19 +33,61 @@ func _ready() -> void:
 			target = str(args[i + 1])
 		_run_join_smoke(target)
 
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+
+## Muat sedikit demi sedikit sambil menampilkan layar tunggu 2D.
+func _staged_boot() -> void:
+	var c := ColorRect.new()
+	c.color = Color(0.99, 0.8, 0.6)
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(c)
+	var l := Label.new()
+	l.set_anchors_preset(Control.PRESET_FULL_RECT)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 30)
+	l.add_theme_color_override("font_color", Color(0.35, 0.2, 0.1))
+	c.add_child(l)
+	var atlas := IconAtlas.new()
+	add_child(atlas)
+	for s in [["ikon", "Menata barang...", atlas.build_items], ["tokoh", "Membangunkan warga...", atlas.build_faces], ["latar", "Menyapu halaman...", _make_backdrop]]:
+		l.text = s[1]
+		await _frames(2)
+		Boot.begin(s[0])
+		(s[2] as Callable).call()
+		await _frames(5)
+		Boot.done()
+	c.queue_free()
+
+func _make_backdrop() -> void:
+	if backdrop == null and Boot.failed("latar") == 0:
+		backdrop = preload("res://scripts/ui/menu_backdrop.gd").new()
+		add_child(backdrop)
+
+func _notification(what: int) -> void:
+	# ditinggalkan pemain saat memuat bukan berarti crash
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		Boot.done()
+
+func _exit_tree() -> void:
+	Boot.done()   # keluar dengan wajar
+
 func show_menu(reason: String = "") -> void:
 	if world and is_instance_valid(world):
 		world.queue_free()
 	world = null
 	if menu and is_instance_valid(menu):
 		menu.queue_free()
-	if backdrop == null:
-		backdrop = preload("res://scripts/ui/menu_backdrop.gd").new()
-		add_child(backdrop)
+	_make_backdrop()
 	menu = MenuScript.new()
 	add_child(menu)
 	if reason != "":
 		menu.set_status(reason)
+	elif Boot.report() != "":
+		menu.set_status(Boot.report())
 
 func _start_world() -> void:
 	if menu and is_instance_valid(menu):
@@ -50,6 +96,8 @@ func _start_world() -> void:
 	if backdrop:
 		backdrop.queue_free()
 		backdrop = null
+	Boot.begin("dunia")
+	get_tree().create_timer(4.0).timeout.connect(Boot.done)
 	world = WorldScript.new()
 	world.name = "World"
 	add_child(world)

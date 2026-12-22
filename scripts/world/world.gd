@@ -192,10 +192,12 @@ func _update_sky() -> void:
 		beacon.visible = night > 0.4 and GameState.wflags.has("mercusuar")
 
 func apply_quality() -> void:
-	var q := int(GameState.settings["quality"])
+	var bad := Boot.failed("dunia") > 0   # pernah crash di HP ini
+	var q := 0 if bad else int(GameState.settings["quality"])
 	var vp := get_viewport()
-	vp.scaling_3d_scale = [0.6, 0.8, 1.0][q]
-	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
+	vp.scaling_3d_scale = [0.6, 0.8, 1.0][q] if not bad else 1.0
+	# MSAA di OpenGL ES bergantung driver; di HP dimatikan supaya aman
+	vp.msaa_3d = Viewport.MSAA_DISABLED if OS.has_feature("mobile") else [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
 	sun.shadow_enabled = q > 0
 	sun.directional_shadow_max_distance = [20.0, 36.0, 60.0][q]
 	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][q], true)

@@ -43,7 +43,10 @@ func build(look: Dictionary) -> void:
 	body = MeshInstance3D.new()
 	var key := "char" + str(hash(JSON.stringify(look)))
 	body.mesh = Models.cached(key, _make_mesh.bind(look))
-	body.skin = skel.create_skin_from_rest_transforms()
+	if Boot.failed("tokoh") > 0 or Boot.failed("latar") > 0 or Boot.failed("dunia") > 1:
+		_build_rigid(key)
+	else:
+		body.skin = skel.create_skin_from_rest_transforms()
 	body.custom_aabb = AABB(Vector3(-1, -0.2, -1), Vector3(2, 2.6, 2))
 	body.visibility_range_end = 75.0
 	skel.add_child(body)
@@ -55,6 +58,34 @@ func build(look: Dictionary) -> void:
 	ba.add_child(tool_node)
 	_t = randf() * 5.0
 	scale = Vector3.ONE * float(look.get("scale", 1.0))
+
+## Cadangan untuk GPU yang bermasalah dengan skinning: tiap tulang punya potongan mesh sendiri.
+func _build_rigid(key: String) -> void:
+	var a := body.mesh.surface_get_arrays(0)
+	body.mesh = null
+	var bn: PackedInt32Array = a[Mesh.ARRAY_BONES]
+	var wt: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+	var parts := {}
+	for i in range(0, (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size(), 3):
+		var b := bn[i * 4] if wt[i * 4] >= 0.5 else bn[i * 4 + 1]
+		if not parts.has(b):
+			parts[b] = PackedInt32Array()
+		parts[b].append_array(PackedInt32Array([i, i + 1, i + 2]))
+	for b in parts:
+		var at := BoneAttachment3D.new()
+		at.bone_name = str(b)
+		skel.add_child(at)
+		var mi := MeshInstance3D.new()
+		mi.mesh = Models.cached("%s_%d" % [key, b], func():
+			var k := MeshKit.new()
+			for i in parts[b]:
+				k.verts.append((a[Mesh.ARRAY_VERTEX][i] as Vector3) - (POS[b] as Vector3))
+				k.norms.append(a[Mesh.ARRAY_NORMAL][i])
+				k.cols.append(a[Mesh.ARRAY_COLOR][i])
+				k.uvs.append(a[Mesh.ARRAY_TEX_UV][i])
+			return k.commit(Models.mat_char()))
+		mi.visibility_range_end = 75.0
+		at.add_child(mi)
 
 # ---------------------------------------------------------------------------
 # Mesh

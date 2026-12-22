@@ -84,6 +84,7 @@ jobs:
           BASE=$(grep -m1 '^version/name=' export_presets.cfg | cut -d'"' -f2 | cut -d. -f1,2)
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then VER="${GITHUB_REF_NAME#v}"; else VER="$BASE.${GITHUB_RUN_NUMBER}"; fi
           sed -i "s|^version/name=.*|version/name=\"$VER\"|; s|^version/code=.*|version/code=$((100 + GITHUB_RUN_NUMBER))|" export_presets.cfg
+          sed -i "s|^config/version=.*|config/version=\"$VER\"|" project.godot
           grep '^version/' export_presets.cfg
           echo "APP_VERSION=$VER" >> "$GITHUB_ENV"
 
