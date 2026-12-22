@@ -156,6 +156,8 @@ func show_menu(reason: String = "") -> void:
 	if menu and is_instance_valid(menu):
 		menu.queue_free()
 	_make_backdrop()
+	Suara.music("tema")
+	Suara.ambience({})
 	menu = MenuScript.new()
 	add_child(menu)
 	if reason != "":

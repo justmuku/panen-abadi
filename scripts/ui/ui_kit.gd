@@ -101,6 +101,7 @@ static func button(text: String, c: Color, cb: Callable, min_size: Vector2 = Vec
 	b.text = text
 	b.custom_minimum_size = min_size
 	style_button(b, c, size)
+	b.pressed.connect(func(): Suara.sfx("klik", -6.0))
 	b.pressed.connect(cb)
 	return b
 

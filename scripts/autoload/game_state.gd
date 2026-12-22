@@ -67,7 +67,7 @@ var wall_style := 0
 var floor_style := 0
 
 # --- Pengaturan perangkat ---
-var settings := {"sens": 1.0, "quality": 1, "shake": true, "follow": true, "ui": 1.0, "lefty": false, "shadow": true}
+var settings := {"sens": 1.0, "quality": 1, "shake": true, "follow": true, "ui": 1.0, "lefty": false, "shadow": true, "musik": 0.7, "efek": 0.8}
 
 var _last_tick := -1
 
@@ -347,6 +347,7 @@ func add_friend(id: String, pts: int) -> void:
 	var before := friendship(id)
 	friendships[id] = clampi(before + pts, 0, 1000)
 	if hearts(id) > before / 100:
+		Suara.sfx("hati")
 		notify("Hatimu dengan %s naik: %d hati" % [Content.NPCS[id]["name"], hearts(id)], Color(1.0, 0.55, 0.7))
 	_check_heart_events(id, before)
 	check_quests()

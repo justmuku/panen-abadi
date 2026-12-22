@@ -282,5 +282,22 @@ func run(world: Node) -> String:
 		return "tidur di dalam rumah gagal"
 	w.exit_room()
 	await wait(0.4)
+	# 11. suara: semua berkas ada, dan aksi tadi benar-benar berbunyi
+	for tn in Suara.TRACKS:
+		if not ResourceLoader.exists("res://assets/suara/lagu_%s.ogg" % tn):
+			return "lagu %s tidak ada" % tn
+	for sn in ["cangkul", "siram", "tebang", "tumbang", "cebur", "umpan", "dapat_ikan", "ambil", "pintu", "taruh", "tidur", "pagi", "lompat"]:
+		if not Suara.played.has(sn):
+			return "aksi %s tidak bersuara" % sn
+	for sn in Suara.played:
+		if not ResourceLoader.exists("res://assets/suara/sfx_%s.wav" % sn):
+			return "berkas suara %s tidak ada" % sn
+	for spot in [[Vector3(-10, 0.2, 12), 10.0, "semi"], [Vector3(-10, 0.2, 12), 21.0, "malam"], [Vector3(47, 0.6, 165), 10.0, "pulau"]]:
+		GameState.day = 2
+		GameState.hour = spot[1]
+		p.global_position = spot[0]
+		w._soundscape(p)
+		if Suara.current() != spot[2]:
+			return "lagu salah: %s, harusnya %s" % [Suara.current(), spot[2]]
 	print("PLAY OK: sentuhan, bertani, menebang, memancing, dialog, dan jalur warga")
 	return ""

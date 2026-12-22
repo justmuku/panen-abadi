@@ -4,6 +4,8 @@ extends Control
 
 var world: Node = null
 var dialogue_open := false
+var _blip := 0.0
+var _voice := 1.0
 var panel_open := ""
 var touch: TouchControls
 var hud: Control
@@ -116,6 +118,12 @@ func _process(delta: float) -> void:
 		touch.quest_pos = world.quest_target() if world.quest_arrow.visible else null
 		if not blocks_game() and world.fishing.is_empty() and not _queue.is_empty():
 			_next_in_queue()
+	# suara bicara kecil mengikuti huruf yang muncul, nadanya beda tiap warga
+	if dialogue_open and _dlg_text.visible_ratio < 1.0:
+		_blip -= delta
+		if _blip <= 0.0:
+			_blip = 0.085
+			Suara.sfx("ketik", -5.0, 0.07, _voice)
 	if _reel.visible:
 		_reel_t += delta * _reel_speed
 		_reel.queue_redraw()
@@ -340,6 +348,7 @@ func _quest_banner(title: String, money: int) -> void:
 	tw.tween_interval(1.7)
 	tw.tween_property(pc, "modulate:a", 0.0, 0.4)
 	tw.tween_callback(pc.queue_free)
+	Suara.sfx("misi", -3.0, 0.0)
 	Input.vibrate_handheld(40)
 
 func fade_door(a: float, b: float) -> void:
@@ -444,6 +453,7 @@ func _show_line() -> void:
 	_dlg_text.text = str(l[1])
 	_dlg_text.add_theme_color_override("font_color", UIKit.INK if who != "" else UIKit.INK_SOFT)
 	_dlg_text.visible_ratio = 0.0
+	_voice = 1.0 if not npc else {"m": 0.72, "f": 1.25}[Content.NPCS[who]["gender"]] * (1.0 + (absi(hash(who)) % 9 - 4) * 0.035) * (1.5 if who == "tejo" else 1.0)
 	if _type_tw:
 		_type_tw.kill()
 	_type_tw = create_tween()
@@ -517,6 +527,7 @@ func _show_chapter(ch: int) -> void:
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.add_child(l)
 	c.modulate.a = 0.0
+	Suara.sfx("bab", -2.0, 0.0)
 	c.create_tween().tween_property(c, "modulate:a", 1.0, 0.6)
 	c.gui_input.connect(func(e):
 		if e is InputEventMouseButton and e.pressed and c.modulate.a > 0.9:
@@ -579,6 +590,7 @@ func fish_input() -> void:
 	var x := _reel_x()
 	if x >= _reel_zone - 0.015 and x <= _reel_zone + _reel_w + 0.015:
 		_reel_need -= 1
+		Suara.sfx("gulung", 2.0)
 		Input.vibrate_handheld(25)
 		if _reel_need <= 0:
 			_reel.visible = false
@@ -587,6 +599,7 @@ func fish_input() -> void:
 		fish_prompt("Bagus! %d lagi" % _reel_need, true)
 	else:
 		_reel_miss += 1
+		Suara.sfx("gagal", -8.0)
 		if _reel_miss >= 3:
 			_reel.visible = false
 			world.reel_done(false)
@@ -930,6 +943,7 @@ func _build_shop() -> void:
 func _buy(id: String, n: int, cost: int, kind: String) -> void:
 	if not GameState.spend_money(cost):
 		return
+	Suara.sfx("koin", -4.0, 0.03, 0.85)
 	if kind == "ayam":
 		GameState.chickens += 1
 		MultiplayerManager.do_action("chickens", {"v": GameState.chickens})
@@ -956,6 +970,7 @@ func _build_furni() -> void:
 		_texts(h, str(fd["name"]) + ("  (%d)" % GameState.count_item(id) if GameState.has_item(id) else ""), str(fd["desc"]))
 		var b := UIKit.button("%dg" % cost, UIKit.GREEN, func():
 			if GameState.spend_money(cost):
+				Suara.sfx("koin", -4.0, 0.03, 0.85)
 				GameState.add_item(id, 1)
 			_open("furni"), Vector2(100, 56), 18)
 		b.disabled = GameState.money < cost
@@ -1039,6 +1054,7 @@ func _sell(id: String, n: int) -> void:
 	if n <= 0 or not GameState.remove_item(id, n):
 		return
 	GameState.add_money(Content.sell_price(id) * n)
+	Suara.sfx("koin", -3.0)
 	GameState.bump("ship:" + id, n)
 	GameState.bump("ship_total", n)
 
@@ -1215,6 +1231,8 @@ func _build_settings() -> void:
 static func build_settings(body: VBoxContainer, changed: Callable) -> void:
 	for s in [["quality", "Grafis", "Turunkan kalau HP terasa panas atau patah-patah.", [[0, "Hemat"], [1, "Seimbang"], [2, "Indah"]]],
 		["shadow", "Bayangan", "Halus belum tentu jalan di semua HP. Kalau game tertutup sendiri, setelan ini kembali ke Ringan." if Boot.mobile() else "", [[false, "Ringan"], [true, "Halus"]]],
+		["musik", "Musik", "", [[0.0, "Mati"], [0.35, "Pelan"], [0.7, "Sedang"], [1.0, "Keras"]]],
+		["efek", "Efek suara", "", [[0.0, "Mati"], [0.4, "Pelan"], [0.8, "Sedang"], [1.0, "Keras"]]],
 		["sens", "Kecepatan kamera", "", [[0.6, "Pelan"], [1.0, "Sedang"], [1.5, "Cepat"], [2.1, "Kilat"]]],
 		["ui", "Ukuran tombol", "", [[0.85, "Kecil"], [1.0, "Sedang"], [1.2, "Besar"]]],
 		["lefty", "Letak joystick", "", [[false, "Kiri"], [true, "Kanan"]]],
@@ -1246,6 +1264,7 @@ static func build_settings(body: VBoxContainer, changed: Callable) -> void:
 				else:
 					GameState.settings[key] = val
 				GameState.save_settings()
+				Suara.apply()
 				if key == "shadow":
 					Boot.fails.erase("bayangan")
 					if val:

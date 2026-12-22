@@ -1147,7 +1147,9 @@ func pop_item(id: String, pos: Vector3, n: int = 1) -> void:
 			if lp and is_instance_valid(mi):
 				mi.position = hi.lerp(lp.global_position + Vector3(0, 1.1, 0), v)
 				mi.scale = Vector3.ONE * lerpf(0.62, 0.15, v), 0.0, 1.0, 0.24).set_ease(Tween.EASE_IN)
-		tw.tween_callback(mi.queue_free)
+		tw.tween_callback(func():
+			Suara.sfx("ambil", -5.0, 0.12)
+			mi.queue_free())
 
 # ===========================================================================
 # Jalur warga (A*)
@@ -1367,6 +1369,43 @@ func _paused_offline() -> bool:
 	# dialog & menu menghentikan jam di mode sendiri, supaya bisa membaca dengan tenang
 	return MultiplayerManager.mode == "offline" and (_sleeping or (ui != null and ui.blocks_game()))
 
+## Pilih lagu dan suara alam menurut tempat, jam, musim, dan cuaca
+func _soundscape(lp: PlayerActor) -> void:
+	var p := lp.global_position
+	var h := GameState.hour
+	var night := h >= 19.3 or h < 5.4
+	var isle := _on_isle(p)
+	var tr: String = {"spring": "semi", "summer": "panas", "autumn": "gugur", "winter": "dingin"}[GameState.season_key()]
+	if inside != "":
+		tr = Suara.radio if Suara.radio != "" and inside == "rumah" else "rumah"
+	elif not GameState.current_festivals().is_empty() and h >= 8.0 and h < 22.0 and Vector2(p.x + 10.0, p.z - 10.0).length() < 55.0:
+		tr = "festival"
+	elif isle or cutscene == "sail":
+		tr = "pulau"
+	elif night:
+		tr = "malam"
+	Suara.music(tr)
+	var w := GameState.weather_kind()
+	var out := 1.0 if inside == "" else 0.22
+	var cold := GameState.season_key() == "winter"
+	var river := clampf(1.0 - (absf(p.x + 60.0) - 4.0) / 22.0, 0.0, 1.0) * 0.4 if p.z < 100.0 else 0.0
+	var fall := clampf(1.0 - Vector2(p.x - Terrain.LAKE.x, p.z + 95.0).length() / 60.0, 0.0, 1.0)
+	var sea := clampf((p.z - 78.0) / 24.0, 0.0, 1.0)
+	if isle:
+		sea = clampf(Vector2(p.x, p.z).distance_to(Terrain.ISLE) / Terrain.ISLE_R, 0.45, 1.0)
+	Suara.ambience({
+		"burung": out * (0.75 if not night and w == "clear" and not cold and h < 18.5 else 0.0),
+		"jangkrik": out * (0.8 if night and not cold and w == "clear" else 0.0),
+		"hujan": (1.0 if inside == "" else 0.35) * (0.9 if w == "rain" else 0.0),
+		"air": maxf(river, fall * fall * 1.1) if inside == "" else 0.0,
+		"laut": sea * 0.8 if inside == "" else 0.0,
+		"api": clampf(1.0 - camp.global_position.distance_to(p) / 14.0, 0.0, 1.0) if fire_light.visible else (0.7 if inside == "rumah" and GameState.furni.any(func(f): return f[0] == "fr_perapian") else 0.0),
+	})
+	if inside == "" and randf() < 0.05 and not night:
+		for q in [[chicken_nodes, "ayam"], [cow_nodes, "sapi"]]:
+			if not q[0].is_empty():
+				Suara.at(q[1], (q[0].pick_random() as Node3D).global_position.distance_to(p), 24.0, -4.0)
+
 func _slow_update(lp: PlayerActor) -> void:
 	var w := GameState.weather_kind()
 	for q in [[rain, "rain"], [snow, "snow"]]:
@@ -1388,6 +1427,7 @@ func _slow_update(lp: PlayerActor) -> void:
 	_refresh_animals()
 	if lp == null:
 		return
+	_soundscape(lp)
 	# misi kunjungan
 	for qid in GameState.quests_active.duplicate():
 		var q := Story.def(str(qid))
@@ -1881,6 +1921,7 @@ func _till(cells: Array) -> void:
 		if not GameState.plots.has(str(c)):
 			_set_plot(c, {"c": "", "g": 0, "w": 1 if GameState.weather_kind() == "rain" else 0, "r": 0})
 			burst(plot_nodes[c].position + Vector3(0, 0.15, 0), Color(0.45, 0.31, 0.2), 9)
+			Suara.sfx("cangkul")
 			GameState.bump("till", 1)
 	local_player().shake(0.12)
 
@@ -1892,6 +1933,7 @@ func _water_cells(cells: Array) -> void:
 		p["w"] = 1
 		_set_plot(c, p)
 		plot_nodes[c].shake()
+		Suara.sfx("siram", -4.0)
 		burst(plot_nodes[c].position + Vector3(0, 0.7, 0), Color(0.55, 0.8, 1.0), 12, 1.6)
 		GameState.bump("water", 1)
 
@@ -1903,6 +1945,7 @@ func _plant(i: int, crop_id: String) -> void:
 		return
 	_set_plot(i, {"c": crop_id, "g": 0, "w": int(p.get("w", 0)), "r": 0})
 	GameState.bump("plant:" + crop_id, 1)
+	Suara.sfx("tanah1", 2.0)
 	GameState.bump("plant", 1)
 
 func harvest_plot(idx: int) -> void:
@@ -1913,6 +1956,7 @@ func harvest_plot(idx: int) -> void:
 	var crop: Dictionary = Content.CROPS[cid]
 	var n := 2 if cid != "padi_abadi" and randf() < 0.18 else 1
 	GameState.add_item(cid, n)
+	Suara.sfx("rumput0", 4.0)
 	pop_item(cid, plot_nodes[idx].position + Vector3(0, 0.3, 0), n)
 	burst(plot_nodes[idx].position + Vector3(0, 0.3, 0), Color(0.5, 0.75, 0.3), 8)
 	GameState.bump("harvest_season", 1)
@@ -1930,6 +1974,7 @@ func _hit_tree(i: int) -> void:
 		return
 	var tier := int(GameState.tool_tier.get("kapak", 1))
 	var hp := int(st.get("hp", 3)) - tier
+	Suara.sfx("tebang")
 	burst(tree_pos[i] + Vector3(0, 0.9, 0), Color(0.75, 0.55, 0.35), 8)
 	local_player().shake(0.16)
 	if hp <= 0:
@@ -1938,6 +1983,7 @@ func _hit_tree(i: int) -> void:
 		GameState.add_item("kayu", got)
 		pop_item("kayu", tree_pos[i] + Vector3(0, 0.5, 0), got)
 		_set_tree(i, false, true)
+		Suara.sfx("tumbang", -2.0)
 		GameState.bump("chop_total", 1)
 	else:
 		st["hp"] = hp
@@ -1950,6 +1996,7 @@ func _hit_rock(i: int) -> void:
 	if int(rs.get("a", 1)) == 0:
 		return
 	var hp := int(rs.get("hp", 3)) - int(GameState.tool_tier.get("linggis", 1))
+	Suara.sfx("tambang", -2.0)
 	burst(rock_pos[i] + Vector3(0, 0.6, 0), Color(0.7, 0.68, 0.66), 10)
 	local_player().shake(0.2)
 	if hp > 0:
@@ -2019,6 +2066,7 @@ func use_selected() -> void:
 		GameState.remove_item(sel, 1)
 		lp.busy = 0.9
 		lp.rig.act("eat")
+		Suara.sfx("ambil", -2.0, 0.05, 0.7)
 		GameState.heal_energy(en)
 		GameState.notify("%s: +%d energi" % [Content.item_name(sel), en], Color(0.7, 1, 0.7))
 
@@ -2063,6 +2111,7 @@ func _update_fishing(delta: float) -> void:
 				bobber.visible = true
 				line_mesh.visible = true
 				burst(pos, Color(0.8, 0.93, 1.0), 8, 1.8)
+				Suara.sfx("cebur", -7.0, 0.05, 1.3)
 				fishing["state"] = "wait"
 				fishing["t"] = randf_range(1.6, 4.6)
 				ui.fish_prompt("Tunggu sampai pelampung tenggelam...")
@@ -2073,6 +2122,7 @@ func _update_fishing(delta: float) -> void:
 				fishing["t"] = 1.5
 				burst(pos, Color(0.85, 0.95, 1.0), 12, 2.4)
 				ui.fish_prompt("Ada yang menarik! Ketuk!", true)
+				Suara.sfx("umpan")
 				Input.vibrate_handheld(60)
 		"bite":
 			bobber.position = pos + Vector3(0, -0.16 + sin(Time.get_ticks_msec() * 0.03) * 0.06, 0)
@@ -2112,6 +2162,8 @@ func reel_done(ok: bool) -> void:
 	GameState.add_item(id, 1)
 	pop_item(id, pos + Vector3(0, 0.2, 0))
 	burst(pos, Color(0.85, 0.95, 1.0), 16, 3.0)
+	Suara.sfx("cebur")
+	Suara.sfx("dapat_ikan")
 	stop_fishing("")
 	local_player().rig.act("cheer")
 	GameState.notify(("Jenis baru! " if isnew else "Dapat ") + Content.item_name(id), Color(0.7, 0.95, 1.0))
@@ -2129,6 +2181,7 @@ func stop_fishing(msg: String) -> void:
 		lp.rig.fishing = false
 	ui.end_fishing()
 	if msg != "":
+		Suara.sfx("gagal", -4.0)
 		GameState.notify(msg, Color(1, 0.9, 0.75))
 
 # ===========================================================================
@@ -2281,6 +2334,7 @@ func room(id: String) -> Interior:
 
 func _fade(fn: Callable) -> void:
 	cutscene = "pintu"
+	Suara.sfx("pintu", -5.0)
 	ui._sync_block()
 	if DisplayServer.get_name() != "headless":
 		await ui.fade_door(0.0, 1.0)
@@ -2404,6 +2458,7 @@ func drop_piece() -> void:
 	placing = {}
 	rooms["rumah"].rebuild()
 	burst(rooms["rumah"].position + Vector3(s[0], 0.2, s[1]), Color(0.95, 0.88, 0.7), 10, 1.6)
+	Suara.sfx("taruh", -3.0)
 	GameState.bump("furni_placed", 1)
 	_send_furni()
 
@@ -2434,7 +2489,15 @@ func stand_up() -> void:
 	lp.velocity = Vector3.ZERO
 
 func use_radio() -> void:
-	GameState.notify("Radionya berdesis pelan. Belum ada siaran.", Color(1, 0.92, 0.75))
+	var ch: Array = []
+	for t in Suara.TRACKS:
+		if t != "tema" or GameState.flags.has("tamat"):
+			ch.append(t)
+	var i := ch.find(Suara.radio if Suara.radio != "" else "rumah")
+	Suara.radio = ch[(i + 1) % ch.size()]
+	Suara.music(Suara.radio)
+	Suara.sfx("klik")
+	GameState.notify("Radio: %s" % Suara.TRACKS[Suara.radio], Color(1, 0.92, 0.75))
 
 func open_house_menu() -> void:
 	var ch: Array = []
@@ -2572,6 +2635,7 @@ func handle_cmd(cmd: String) -> void:
 				if inside == "rumah":
 					_grow_room()
 				GameState.check_quests()
+				Suara.sfx("naik")
 				GameState.notify("Rumahmu sekarang level %d!" % next, Color(0.7, 1, 0.7))
 		"up":
 			var tier := int(a[2])
@@ -2581,6 +2645,7 @@ func handle_cmd(cmd: String) -> void:
 					GameState.flags["axe_t2"] = true
 				elif a[1] == "linggis":
 					GameState.flags["pick_t2"] = true
+				Suara.sfx("naik")
 				GameState.notify("%s naik ke level %d!" % [Content.TOOLS[a[1]]["name"], tier], Color(0.7, 0.95, 1))
 				GameState.check_quests()
 		"marry":
@@ -2638,6 +2703,7 @@ func host_sleep(reason: String = "") -> void:
 	action_held = false
 	if not fishing.is_empty():
 		stop_fishing("")
+	Suara.sfx("tidur")
 	if ui and DisplayServer.get_name() != "headless":
 		await ui.fade_night(reason)
 	GameState.advance_day_from_host()
@@ -2656,6 +2722,7 @@ func host_sleep(reason: String = "") -> void:
 	elif MultiplayerManager.mode == "host":
 		MultiplayerManager.broadcast_day()
 	_sleeping = false
+	Suara.sfx("pagi")
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED and MultiplayerManager.mode == "offline" and is_inside_tree():

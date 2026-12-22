@@ -18,6 +18,7 @@ config/version="2.0.0"
 [autoload]
 
 GameState="*res://scripts/autoload/game_state.gd"
+Suara="*res://scripts/autoload/suara.gd"
 MultiplayerManager="*res://scripts/autoload/multiplayer_manager.gd"
 
 [display]

@@ -171,6 +171,7 @@ func jump() -> void:
 	if is_on_floor() and not frozen and busy <= 0.0:
 		velocity.y = JUMP_V
 		puff(6)
+		Suara.sfx("lompat", -6.0)
 
 func puff(_n: int = 6) -> void:
 	_dust.restart()
@@ -198,6 +199,7 @@ func _process(delta: float) -> void:
 	if pos.distance_to(tgt) > 6.0:
 		pos = tgt
 	_shake = maxf(0.0, _shake - delta * 0.9)
+	_footstep()
 	cam_pivot.global_position = pos
 	_talk_mix = move_toward(_talk_mix, 1.0 if talk_to else 0.0, delta * 2.6)
 	var tm := smoothstep(0.0, 1.0, _talk_mix)
@@ -206,6 +208,23 @@ func _process(delta: float) -> void:
 	spring.spring_length = lerpf(spring.spring_length, TALK_DIST if talk_to else cam_dist, 1.0 - exp(-8.0 * delta))
 	cam.h_offset = sin(Time.get_ticks_msec() * 0.07) * _shake * 0.25
 	cam.v_offset = cos(Time.get_ticks_msec() * 0.09) * _shake * 0.25 - 0.62 * tm
+
+var _foot := 0
+func _footstep() -> void:
+	# satu suara tiap telapak menyentuh tanah
+	var k := int(floor(rig.phase / PI))
+	if k == _foot or not is_on_floor() or rig.speed < 0.8:
+		return
+	_foot = k
+	var p := global_position
+	var kind := "rumput"
+	if world_ref.inside != "" or world_ref.terrain.floor_y(p.x, p.z) > world_ref.terrain.ground_y(p.x, p.z) + 0.1:
+		kind = "papan"
+	elif p.y < -0.45 or (p.z > 96.0 and Vector2(p.x, p.z).distance_to(Terrain.ISLE) > Terrain.ISLE_R - 6.0):
+		kind = "pasir"
+	elif world_ref.terrain.road_dist(Vector2(p.x, p.z)) < 0.2:
+		kind = "tanah"
+	Suara.sfx("%s%d" % [kind, randi() % 3], -13.0 if rig.speed < 4.0 else -9.0, 0.1)
 
 func _physics_process(delta: float) -> void:
 	rig.sitting = sit
@@ -273,6 +292,7 @@ func _local_move(delta: float) -> void:
 	move_and_slide()
 	if was_air and is_on_floor() and fall < -4.0:
 		puff()
+		Suara.sfx("tanah0", -4.0)
 	if dir != Vector3.ZERO and busy <= 0.0:
 		visual.rotation.y = lerp_angle(visual.rotation.y, atan2(dir.x, dir.z), 1.0 - exp(-13.0 * delta))
 	var hv := Vector2(velocity.x, velocity.z).length()
