@@ -1184,6 +1184,34 @@ func _build_nav() -> void:
 			for x in range(int(ceil(r.position.x / 2.0)), int(floor(r.end.x / 2.0)) + 1):
 				if _nav.is_in_bounds(x, z):
 					_nav.set_point_solid(Vector2i(x, z))
+	_close_pockets()
+
+## Kantong kecil yang terkurung batu, rumah, atau tebing ditutup, supaya warga
+## tidak pernah memulai atau menuju petak yang tidak punya jalan keluar.
+func _close_pockets() -> void:
+	var r := _nav.region
+	var w := r.size.x
+	var seen := PackedByteArray()
+	seen.resize(w * r.size.y)
+	for i in seen.size():
+		if seen[i] == 1 or _nav.is_point_solid(r.position + Vector2i(i % w, i / w)):
+			continue
+		var group := PackedInt32Array([i])
+		seen[i] = 1
+		var k := 0
+		while k < group.size():
+			var c := group[k]
+			k += 1
+			for d in [1, -1, w, -w]:
+				var n: int = c + d
+				if n < 0 or n >= seen.size() or seen[n] == 1 or (absi(d) == 1 and n / w != c / w):
+					continue
+				if not _nav.is_point_solid(r.position + Vector2i(n % w, n / w)):
+					seen[n] = 1
+					group.append(n)
+		if group.size() < 60:
+			for c in group:
+				_nav.set_point_solid(r.position + Vector2i(c % w, c / w))
 
 func _nav_cell(p: Vector2) -> Vector2i:
 	var c := Vector2i(roundi(p.x / 2.0), roundi(p.y / 2.0)).clamp(Vector2i(-101, -68), Vector2i(70, 102))

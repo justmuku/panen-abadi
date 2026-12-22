@@ -113,6 +113,23 @@ func _ready() -> void:
 			ui.toggle_panel(n)
 			await snap("p_" + n, 0.4)
 			ui.close_panel()
+	if want("jalur"):
+		var bad := []
+		for id in NPCActor.SCHEDULE:
+			var q := Vector2(Content.NPCS[id]["home"][0], Content.NPCS[id]["home"][1])
+			for sc in NPCActor.SCHEDULE[id]:
+				var b := Vector2(sc[1], sc[2])
+				if w.find_path(q, b).size() < 2 and q.distance_to(b) > 4.0:
+					bad.append([id, b])
+				q = b
+		for id in Content.PLACES:
+			if not id in ["kuil", "hutan", "pulau", "puncak"]:
+				var pc: Array = Content.PLACES[id]
+				if w.find_path(Vector2(62, 68) if pc[1] > -60.0 else Vector2(-86, 14), Vector2(pc[1], minf(pc[2], 103.0))).size() < 2:
+					bad.append(id)
+		print("JALUR %d %s" % [GameState.world_seed, "OK" if bad.is_empty() else bad])
+		get_tree().quit()
+		return
 	if want("nav"):
 		var im := Image.create(172, 171, false, Image.FORMAT_RGB8)
 		for z in range(-68, 103):
