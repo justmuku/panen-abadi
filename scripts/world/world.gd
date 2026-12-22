@@ -67,6 +67,10 @@ var _puff: Mesh
 var _blobs: MultiMeshInstance3D
 var _sleeping := false
 var _talk_id := ""
+var inside := ""           # ruangan tempat pemain ini berada
+var rooms := {}            # id -> Interior
+var placing := {}          # perabot yang sedang dipindah: {id, rot, node, from}
+var decor_mode := false
 var cutscene := ""         # sedang berlayar dsb.
 var camp: Node3D
 var hut: Node3D
@@ -169,6 +173,11 @@ func _build_sky() -> void:
 	sky.visible = not Boot.plain("langit")
 
 func _update_sky() -> void:
+	if inside != "":
+		_indoor_light()
+		return
+	sky.visible = not Boot.plain("langit")
+	env_node.environment.fog_enabled = Boot.failed("dunia") < 2
 	var t := GameState.hour
 	var wet := GameState.weather_kind() != "clear"
 	var day := smoothstep(5.2, 7.6, t) * (1.0 - smoothstep(17.6, 19.6, t))
@@ -206,6 +215,19 @@ func _update_sky() -> void:
 		l.visible = night > 0.5 and int(GameState.settings["quality"]) > 0 and not Boot.plain("lampu")
 	if beacon:
 		beacon.visible = night > 0.4 and GameState.wflags.has("mercusuar")
+
+func _indoor_light() -> void:
+	var env := env_node.environment
+	sky.visible = false
+	env.fog_enabled = false
+	env.background_color = Color(0.17, 0.13, 0.12)
+	var dark := GameState.hour >= 18.5 or GameState.hour < 5.5
+	env.ambient_light_color = Color(0.72, 0.68, 0.9) if dark else Color(0.95, 0.93, 0.95)
+	env.ambient_light_energy = 0.62 if dark else 0.82
+	sun.rotation = Vector3(-0.95, -0.55, 0)
+	sun.light_color = Color(1.0, 0.84, 0.62) if dark else Color(1.0, 0.95, 0.86)
+	sun.light_energy = (0.55 if dark else 0.82) * (1.0 if sun.shadow_enabled else 1.5)
+	Fx.put("night_glow", 1.0 if dark else 0.0)
 
 func apply_quality() -> void:
 	var bad := Boot.failed("dunia") > 0   # pernah crash di HP ini
@@ -1333,6 +1355,7 @@ func _process(delta: float) -> void:
 		_show_target()
 		if action_held and lp.busy <= 0.0 and str(target.get("rep", "")) != "":
 			do_action()
+	_update_piece()
 	if quest_arrow.visible:
 		quest_arrow.rotation.y += delta * 2.2
 		quest_arrow.position.y = float(quest_arrow.get_meta("y", 0.0)) + sin(Time.get_ticks_msec() * 0.004) * 0.18
@@ -1347,9 +1370,10 @@ func _paused_offline() -> bool:
 func _slow_update(lp: PlayerActor) -> void:
 	var w := GameState.weather_kind()
 	for q in [[rain, "rain"], [snow, "snow"]]:
-		if q[0].emitting != (w == q[1]):
-			q[0].emitting = w == q[1]
-			q[0].visible = w == q[1]
+		var on: bool = w == q[1] and inside == ""
+		if q[0].emitting != on:
+			q[0].emitting = on
+			q[0].visible = on
 	festival_marker.visible = not GameState.current_festivals().is_empty()
 	var dark := GameState.hour >= 18.6 or GameState.hour < 5.5
 	for f in fireflies:
@@ -1383,6 +1407,13 @@ func quest_target() -> Variant:
 	var lp := local_player()
 	if t == null or lp == null:
 		return t
+	if inside != "":
+		var r: Interior = rooms[inside]
+		if str(Story.def(GameState.current_quest()).get("target", "")) == "slept" and inside == "rumah":
+			for m in r.markers:
+				if m[0] == "bed":
+					return Vector3(m[1].x, 0, m[1].y)
+		return t if t.z < -400.0 else Vector3(r.position.x, 0, r.position.z + r.d * 0.5 - 0.5)
 	# beda daratan: arahkan ke perahu dulu
 	if _on_isle(t) != _on_isle(lp.global_position):
 		if not GameState.wflags.has("perahu"):
@@ -1595,16 +1626,18 @@ func _solid(n: Node, on: bool) -> void:
 # Sasaran aksi: satu tombol memilih sendiri apa yang masuk akal
 # ===========================================================================
 func _markers() -> Array:
+	if inside != "":
+		return rooms[inside].markers
 	var L: Dictionary = Content.LAYOUT
 	var out := [
 		["bin", Vector2(L["bin"][0], float(L["bin"][1]) + 1.0), 2.4, "Jual", "bin"],
-		["house", Vector2(62, 66.2), 2.8, "Rumah", "home"],
+		["house", Vector2(62, 66.2), 2.8, "Masuk", "home"],
 		["coop", Vector2(L["coop"][0], float(L["coop"][1]) + 2.6), 2.6, "Kandang", "hand"],
 		["barn", Vector2(L["barn"][0], float(L["barn"][1]) + 3.8), 2.8, "Kandang", "hand"],
-		["balai", Vector2(14, -17.0), 5.2, "Bundle", "bundle"],
+		["balai", Vector2(14, -17.0), 5.2, "Masuk", "home"],
 		["board", Vector2(L["board"][0], float(L["board"][1]) + 0.9), 2.3, "Pesanan", "book"],
 		["kuil", Vector2(L["kuil"][0], L["kuil"][1]), 4.6, "Kuil", "bundle"],
-		["shop", Vector2(-32, -2.2), 2.6, "Toko", "shop"],
+		["shop", Vector2(-32, -2.2), 2.6, "Masuk", "shop"],
 	]
 	if GameState.wflags.has("perahu") and cutscene == "":
 		var isle := _on_isle(local_player().global_position)
@@ -1615,9 +1648,12 @@ func _markers() -> Array:
 	return out
 
 func _find_target(lp: PlayerActor) -> Dictionary:
-	if not fishing.is_empty():
+	if not fishing.is_empty() or cutscene != "" or lp.carrier:
 		return {}
 	var me := lp.global_position
+	if not placing.is_empty():
+		var g: Vector3 = placing["node"].global_position
+		return {"kind": "place", "label": "Taruh", "icon": "hand", "pos": Vector3(g.x, 0.02, g.z), "flat": true} if placing["ok"] else {}
 	var me2 := Vector2(me.x, me.z)
 	var f := lp.facing()
 	var f2 := Vector2(f.x, f.z)
@@ -1637,7 +1673,21 @@ func _find_target(lp: PlayerActor) -> Dictionary:
 	for id in npcs:
 		if npcs[id].visible:
 			consider.call(npcs[id].global_position, 2.7, 1.6, {"kind": "npc", "id": id, "label": "Bicara", "icon": "talk"})
+	if inside == "rumah":
+		var rm: Interior = rooms["rumah"]
+		for i in rm.pieces.size():
+			var it: Array = GameState.furni[i]
+			var fd: Dictionary = Furni.LIST.get(str(it[0]), {})
+			var fp := rm.position + Vector3(float(it[1]), 0.02, float(it[2]))
+			if decor_mode:
+				consider.call(fp, 2.0, 0.8, {"kind": "lift", "id": i, "label": "Angkat", "icon": "hand"})
+			elif fd.has("sit"):
+				consider.call(fp, 1.4, 0.2, {"kind": "sit", "id": i, "label": "Duduk", "icon": "hand"})
+			elif str(it[0]) == "fr_radio":
+				consider.call(fp, 1.4, 0.3, {"kind": "radio", "label": "Radio", "icon": "talk"})
 	for m in _markers():
+		if decor_mode and m[0] in ["bed", "stove"]:
+			continue
 		consider.call(at(m[1].x, m[1].y), m[2], 0.5, {"kind": m[0], "label": m[3], "icon": m[4], "flat": true})
 	for i in forage_nodes:
 		consider.call(forage_nodes[i][0].position, 1.9, 0.8, {"kind": "forage", "id": i, "label": "Petik", "icon": "hand", "rep": "y"})
@@ -1733,22 +1783,42 @@ func do_action() -> void:
 	match str(target["kind"]):
 		"npc": talk_to_npc(str(id))
 		"bin": open_bin_menu()
-		"house": open_house_menu()
+		"house": enter_room("rumah")
+		"door": exit_room()
+		"bed": open_bed_menu()
+		"stove":
+			if GameState.flags.has("dapur"):
+				ui.toggle_panel("craft")
+			else:
+				GameState.notify("Tungkunya dingin. Nenek Siti akan mengajarimu memasak.", Color(1, 0.85, 0.6))
+		"decor": open_decor_menu()
+		"foto": ui.show_dialogue([["", "Foto Kakek Surya. Ia tertawa sambil memegang stroberi yang akarnya di atas."], ["", "Di bawah bingkai ada tulisan kecil: \"Meja ini belum selesai sampai semua kursinya terisi.\""]], [])
+		"place": drop_piece()
+		"lift": lift_piece(int(id))
+		"sit": sit_on(int(id))
+		"radio": use_radio()
+		"balai_in":
+			if GameState.wflags.has("balai_bersih"):
+				ui.toggle_panel("bundles")
+			else:
+				GameState.notify("Balai Desa masih penuh debu. Lanjutkan cerita untuk membukanya.", Color(1, 0.8, 0.55))
 		"coop": open_coop_menu()
 		"barn": open_barn_menu()
 		"board": ui.toggle_panel("orders")
-		"shop": ui.toggle_panel("shop")
+		"shop":
+			if inside == "":
+				enter_room("toko")
+			elif npcs["rina"].room:
+				talk_to_npc("rina")
+			else:
+				ui.toggle_panel("shop")
 		"kuil": use_kuil()
 		"festival": use_festival()
 		"boat":
 			var isle := _on_isle(lp.global_position)
 			ui.show_dialogue([["Perahu Rosita", "Perahunya bergoyang pelan, seperti mengangguk."]], [
 				{"text": "Pulang ke desa" if isle else "Berlayar ke Pulau Kelapa", "cmd": "boat:" + ("home" if isle else "isle"), "hot": true}, {"text": "Nanti saja", "cmd": "close"}])
-		"balai":
-			if GameState.wflags.has("balai_bersih"):
-				ui.toggle_panel("bundles")
-			else:
-				GameState.notify("Balai Desa masih penuh debu. Lanjutkan cerita untuk membukanya.", Color(1, 0.8, 0.55))
+		"balai": enter_room("balai")
 		"fish": start_fishing(pos)
 		"forage":
 			_begin(lp, "harvest", 0.5, func(): _take_forage(int(id)))
@@ -2127,6 +2197,8 @@ func npc_choices(id: String) -> Array:
 	for sd in [["sekar", "w07", "benih_kopi", 90], ["nilam", "i06", "benih_nanas", 110]]:
 		if id == sd[0] and GameState.quests_done.has(sd[1]):
 			out.append({"text": "Beli 3 %s (%dg)" % [Content.item_name(sd[2]), sd[3] * 3], "cmd": "buy:%s:3:%d" % [sd[2], sd[3] * 3], "off": GameState.money < sd[3] * 3})
+	if id == "bima" and GameState.quests_done.has("q10"):
+		out.append({"text": "Lihat perabot rumah", "cmd": "furni"})
 	if id == "arif":
 		out.append({"text": "Tingkatkan alat", "cmd": "tools"})
 	if bool(def["romance"]) and GameState.spouse == "" and GameState.hearts(id) >= 10 and GameState.has_item("cincin"):
@@ -2194,6 +2266,176 @@ func _tool_menu() -> void:
 func open_bin_menu() -> void:
 	ui.toggle_panel("sell")
 
+# ---------------------------------------------------------------------------
+# Masuk & keluar bangunan
+# ---------------------------------------------------------------------------
+const DOORS := {"rumah": Vector3(62, 0, 67.4), "toko": Vector3(-32, 0, -0.6), "balai": Vector3(14, 0, -12.6)}
+
+func room(id: String) -> Interior:
+	if not rooms.has(id):
+		var r := Interior.new()
+		add_child(r)
+		r.build(id)
+		rooms[id] = r
+	return rooms[id]
+
+func _fade(fn: Callable) -> void:
+	cutscene = "pintu"
+	ui._sync_block()
+	if DisplayServer.get_name() != "headless":
+		await ui.fade_door(0.0, 1.0)
+	fn.call()
+	_slow = 0.0
+	_update_sky()
+	if DisplayServer.get_name() != "headless":
+		await ui.fade_door(1.0, 0.0)
+	cutscene = ""
+	ui._sync_block()
+
+func enter_room(id: String) -> void:
+	if inside != "" or cutscene != "":
+		return
+	await _fade(func():
+		var r := room(id)
+		r.rebuild()       # isi, bintang bundle, dan langit di jendela mengikuti keadaan sekarang
+		var lp := local_player()
+		inside = id
+		if id == "toko":
+			npcs["rina"].stand_in(r)
+		_move_player(r.entry(), PI, 0.0)
+		lp.cam_dist = 5.2 if id != "balai" else 6.4
+		lp.cam_pitch = 0.62
+		GameState.flags["masuk_" + id] = true
+		GameState.check_quests.call_deferred())
+
+func exit_room() -> void:
+	if inside == "" or cutscene != "":
+		return
+	await _fade(func(): _leave_room(inside))
+
+func _leave_room(id: String) -> void:
+	cancel_piece()
+	stand_up()
+	decor_mode = false
+	npcs["rina"].room = null
+	inside = ""
+	var p: Vector3 = DOORS[id]
+	_move_player(at(p.x, p.z, 0.15), 0.0, PI + 0.4)
+	local_player().cam_dist = 5.6
+	local_player().cam_pitch = 0.42
+
+func _move_player(p: Vector3, face: float, yaw: float) -> void:
+	var lp := local_player()
+	lp.global_position = p
+	lp.velocity = Vector3.ZERO
+	lp.visual.rotation.y = face
+	lp.cam_yaw = yaw
+	lp.cam_pivot.global_position = p + Vector3(0, 1.35, 0)
+
+func open_bed_menu() -> void:
+	var tired := GameState.energy < 15.0
+	var early := GameState.hour < 17.0 and not tired
+	var ch: Array = [{"text": "Tidur sampai pagi" if not early else "Tidur (mulai jam 17)", "cmd": "sleep", "off": early}]
+	if MultiplayerManager.mode == "offline":
+		ch.append({"text": "Simpan game", "cmd": "save"})
+	ch.append({"text": "Tidak jadi", "cmd": "close"})
+	var n := mini(GameState.furni.size(), 20)
+	ui.show_dialogue([["Ranjang", "Selimutnya masih hangat oleh matahari." + (" Rumah yang nyaman memberimu +%d energi tiap pagi." % n if n > 0 else "")]], ch)
+
+func open_decor_menu() -> void:
+	var ch: Array = [{"text": "Pasang perabot", "cmd": "decor"}, {"text": "Pindahkan perabot", "cmd": "decor_mode", "off": GameState.furni.is_empty()}]
+	if GameState.house_level < 3:
+		var cost := _house_cost(GameState.house_level + 1)
+		ch.append({"text": "Perbesar rumah ke level %d (%s)" % [GameState.house_level + 1, _cost_str(cost)], "cmd": "house_up", "off": not _can_pay(cost)})
+	ch.append({"text": "Tutup", "cmd": "close"})
+	ui.show_dialogue([["Meja Kerja", "Denah rumah, contoh cat, dan pensil yang ujungnya digigit seseorang. Rumah level %d." % GameState.house_level]], ch)
+
+# ---------------------------------------------------------------------------
+# Perabot
+# ---------------------------------------------------------------------------
+func _send_furni() -> void:
+	MultiplayerManager.do_action("furni", {"l": GameState.furni, "w": GameState.wall_style, "f": GameState.floor_style})
+	GameState.counters["nyaman"] = maxi(int(GameState.counters.get("nyaman", 0)), GameState.furni.size())
+	GameState.check_quests()
+
+func start_piece(fid: String, rot: int = 0, from: Array = []) -> void:
+	cancel_piece()
+	if inside != "rumah" or (from.is_empty() and not GameState.remove_item(fid, 1)):
+		return
+	var n := Node3D.new()
+	n.add_child(Models.node(Furni.mesh(fid)))
+	rooms["rumah"].add_child(n)
+	placing = {"id": fid, "rot": rot, "node": n, "ok": false}
+	_update_piece()
+
+func lift_piece(i: int) -> void:
+	var it: Array = GameState.furni[i]
+	GameState.furni.remove_at(i)
+	_send_furni()
+	rooms["rumah"].rebuild()
+	start_piece(str(it[0]), int(it[3]), it)
+
+func _update_piece() -> void:
+	if placing.is_empty():
+		return
+	var lp := local_player()
+	var r: Interior = rooms["rumah"]
+	var fid := str(placing["id"])
+	var size: Array = Furni.LIST[fid]["size"]
+	var p := lp.global_position + lp.facing() * (0.75 + maxf(size[0], size[1]) * 0.5) - r.position
+	var s := r.snap(fid, p.x, p.z, int(placing["rot"]))
+	var n: Node3D = placing["node"]
+	n.position = n.position.lerp(Vector3(s[0], float(Furni.LIST[fid].get("wall", 0.0)) + 0.03, s[1]), 0.4) if placing["ok"] or n.position != Vector3.ZERO else Vector3(s[0], 0.03, s[1])
+	n.rotation.y = lerp_angle(n.rotation.y, int(s[2]) * PI * 0.5, 0.35)
+	placing["spot"] = s
+	placing["ok"] = s[3]
+	(n.get_child(0) as MeshInstance3D).transparency = 0.0 if s[3] else 0.6
+
+func rotate_piece() -> void:
+	if not placing.is_empty():
+		placing["rot"] = (int(placing["rot"]) + 1) % 4
+
+func drop_piece() -> void:
+	if placing.is_empty() or not placing["ok"]:
+		return
+	var s: Array = placing["spot"]
+	GameState.furni.append([placing["id"], s[0], s[1], s[2]])
+	placing["node"].queue_free()
+	placing = {}
+	rooms["rumah"].rebuild()
+	burst(rooms["rumah"].position + Vector3(s[0], 0.2, s[1]), Color(0.95, 0.88, 0.7), 10, 1.6)
+	GameState.bump("furni_placed", 1)
+	_send_furni()
+
+func cancel_piece() -> void:
+	if placing.is_empty():
+		return
+	GameState.add_item(str(placing["id"]), 1)
+	placing["node"].queue_free()
+	placing = {}
+
+func sit_on(i: int) -> void:
+	var lp := local_player()
+	var it: Array = GameState.furni[i]
+	lp.carrier = rooms["rumah"].pieces[i]
+	lp.carrier_off = Vector3(0, float(Furni.LIST[str(it[0])]["sit"]) - 0.4, 0.04)
+	lp.sit = true
+
+func stand_up() -> void:
+	var lp := local_player()
+	if lp == null or lp.carrier == null or cutscene == "sail":
+		return
+	var c := lp.carrier
+	lp.carrier = null
+	lp.sit = false
+	lp.carrier_off = Vector3(0, 0.12, -0.55)
+	if is_instance_valid(c):
+		lp.global_position = c.to_global(Vector3(0, 0.05, 0.75))
+	lp.velocity = Vector3.ZERO
+
+func use_radio() -> void:
+	GameState.notify("Radionya berdesis pelan. Belum ada siaran.", Color(1, 0.92, 0.75))
+
 func open_house_menu() -> void:
 	var ch: Array = []
 	var tired := GameState.energy < 15.0
@@ -2207,6 +2449,21 @@ func open_house_menu() -> void:
 		ch.append({"text": "Simpan game", "cmd": "save"})
 	ch.append({"text": "Tutup", "cmd": "close"})
 	ui.show_dialogue([["Rumah", "Rumahmu level %d. Lantainya masih berderit di papan ketiga." % GameState.house_level]], ch)
+
+## Rumah membesar: perabot yang menempel dinding ikut bergeser ke dinding baru
+func _grow_room() -> void:
+	var r: Interior = room("rumah")
+	var ow := r.w
+	var od := r.d
+	r.rebuild()
+	for it in GameState.furni:
+		if Furni.LIST.get(str(it[0]), {}).has("wall"):
+			if int(it[3]) == 0:
+				it[2] = -r.d * 0.5 + 0.03
+			else:
+				it[1] = (-1.0 if int(it[3]) == 1 else 1.0) * (r.w * 0.5 - 0.03)
+	if ow != r.w or od != r.d:
+		r.rebuild()
 
 func _house_cost(lvl: int) -> Dictionary:
 	match lvl:
@@ -2264,6 +2521,11 @@ func handle_cmd(cmd: String) -> void:
 		"craft": ui.toggle_panel("craft")
 		"tools": _tool_menu()
 		"sleep": request_sleep()
+		"decor": ui.toggle_panel("decor")
+		"furni": ui.toggle_panel("furni")
+		"decor_mode":
+			decor_mode = true
+			GameState.notify("Dekati perabot lalu tekan Angkat. Tekan Selesai kalau sudah.", Color(1, 0.95, 0.8))
 		"buy":
 			if GameState.spend_money(int(a[3])):
 				GameState.add_item(a[1], int(a[2]))
@@ -2307,6 +2569,8 @@ func handle_cmd(cmd: String) -> void:
 				GameState.house_level = next
 				MultiplayerManager.do_action("house", {"v": next})
 				_rebuild_house()
+				if inside == "rumah":
+					_grow_room()
 				GameState.check_quests()
 				GameState.notify("Rumahmu sekarang level %d!" % next, Color(0.7, 1, 0.7))
 		"up":
@@ -2378,10 +2642,15 @@ func host_sleep(reason: String = "") -> void:
 		await ui.fade_night(reason)
 	GameState.advance_day_from_host()
 	var lp := local_player()
-	if lp:
-		lp.global_position = at(62, 67.6, 0.15)
-		lp.visual.rotation.y = 0.0
-		lp.cam_yaw = 0.6
+	if lp and inside == "rumah":
+		var hr: Interior = rooms["rumah"]
+		stand_up()
+		_move_player(hr.position + Vector3(-hr.w * 0.5 + 2.3, 0.05, -hr.d * 0.5 + 1.6), 0.6, 0.0)
+	elif lp:
+		if inside != "":
+			_leave_room(inside)
+		if lp.carrier == null:
+			_move_player(at(62, 67.6, 0.15), 0.0, 0.6)
 	if MultiplayerManager.mode == "offline":
 		GameState.save_game()
 	elif MultiplayerManager.mode == "host":
@@ -2430,6 +2699,14 @@ func apply_action(kind: String, payload: Dictionary) -> void:
 		"house":
 			GameState.house_level = clampi(int(payload.get("v", 0)), 0, 3)
 			_rebuild_house()
+			if rooms.has("rumah"):
+				_grow_room()
+		"furni":
+			GameState.furni = (payload.get("l", []) as Array).duplicate(true)
+			GameState.wall_style = int(payload.get("w", 0))
+			GameState.floor_style = int(payload.get("f", 0))
+			if rooms.has("rumah"):
+				rooms["rumah"].rebuild()
 		"anim":
 			var n := players_root.get_node_or_null(str(int(payload.get("p", 0))))
 			if n and not n.is_local:

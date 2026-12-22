@@ -160,6 +160,35 @@ func _ready() -> void:
 		p.cam_pitch = 0.6
 		p.cam_dist = 5.0
 		await snap("tani", 1.0)
+	for id in ["rumah", "toko", "balai"]:
+		if want("in_" + id):
+			GameState.hour = 10.0
+			GameState.wflags["balai_bersih"] = true
+			if id == "rumah":
+				GameState.house_level = 1
+				GameState.furni = [["fr_meja", 0.0, 0.5, 0], ["fr_kursi", 0.0, -0.6, 0], ["fr_kursi", 0.0, 1.5, 2], ["fr_karpet", 0.0, 0.5, 0], ["fr_rak", 0.6, -3.5, 0], ["fr_lampu", -2.5, -3.2, 0], ["fr_sofa", -4.1, 1.8, 1], ["fr_tanaman", -4.2, 3.2, 0], ["fr_lukisan", -4.72, 2.2, 1], ["fr_foto", -0.4, -3.77, 0], ["fr_akuarium", 4.3, -0.6, 3], ["fr_jam", 1.9, -3.77, 0], ["fr_boneka", 2.2, 2.9, 2]]
+			for b in Content.BUNDLES.slice(0, 6):
+				GameState.bundles[b["id"]] = true
+			w.enter_room(id)
+			await get_tree().create_timer(0.9).timeout
+			p.global_position.z -= 1.2
+			await snap("in_" + id, 0.8)
+			if id == "rumah":
+				GameState.add_item("fr_perapian", 1)
+				w.start_piece("fr_perapian", 3)
+				GameState.hour = 20.0
+				p.global_position.x += 1.0
+				p.visual.rotation.y = PI * 0.6
+				await snap("in_hias", 0.8)
+				w.cancel_piece()
+				ui.toggle_panel("decor")
+				await snap("in_panel", 0.3)
+				ui.close_panel()
+				ui.toggle_panel("furni")
+				await snap("in_beli", 0.3)
+				ui.close_panel()
+			w.exit_room()
+			await get_tree().create_timer(0.7).timeout
 	if want("aksi"):
 		var n := 0
 		for act in ["hoe", "chop", "water", "harvest", "wave", "cheer"]:

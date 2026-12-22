@@ -23,6 +23,7 @@ const CHAPTERS := {
 	10: ["Panen Abadi", "Kakek tidak mewariskan kebun. Ia mewariskan pekerjaan yang belum selesai, dan keyakinan bahwa kamu sanggup menyelesaikannya."],
 	12: ["Hutan Pinus", "Jauh di barat laut, melewati kuil, ada asap tipis di antara pinus. Seseorang menghitung pohon di sana, satu per satu, dan belum pernah selesai."],
 	13: ["Pulau Kelapa", "Dari mercusuar yang menyala lagi, terlihat titik gelap di tengah laut. Pak Jaya memandangnya lama. \"Dulu ada orang di sana,\" katanya. \"Berisik sekali.\""],
+	14: ["Rumah yang Hidup", "Rumah Kakek terlalu lama kosong. Paku-pakunya kesepian, lantainya berderit memanggil. Sudah waktunya rumah itu punya cerita lagi."],
 	11: ["Kisah Cinta", "Cerita ini berjalan dengan iramanya sendiri. Tidak perlu buru-buru."],
 	0: ["Cerita Warga", "Permintaan kecil dari tetangga."],
 }
@@ -159,6 +160,13 @@ const Q := [
 	["i11", 13, "Bintang yang Berkedip", "Naik ke puncak pulau di atas jam 19.", "visit", "puncak", 1, "nilam", ["i10"], 1500, {}, {"night": true, "energy": 10, "say": [["", "Dari sini desa cuma segaris cahaya. Lalu mercusuar berputar, dan sinarnya menyapu wajahmu."], ["", "Di batu puncak ada ukiran tua: dua nama, Jaya dan Melati, dan gambar mercusuar kecil di antaranya."]]}],
 	["i12", 13, "Untuk Melati", "Ceritakan ukiran itu ke Pak Jaya.", "talk", "jaya", 1, "jaya", ["i11"], 1200, {}, {"say": [["jaya", "...Masih ada, ya. Kami mengukirnya pakai paku perahu. Tanganku lecet. Dia tertawa."], ["jaya", "Kukira pulau itu sudah melupakan kami. Ternyata aku yang lupa menengok."]]}],
 	["i13", 13, "Gubuk di Tepi Pantai", "Bawa 50 Kayu dan 6 Kelapa ke Bang Togar untuk membangun gubuk istirahat.", "deliver", {"kayu": 50, "kelapa": 6}, 1, "togar", ["i12", "i08"], 2500, {}, {"to": "togar", "wunlock": "gubuk", "energy": 10, "say": [["togar", "Gubuk ini untuk siapa saja yang capek! Aku tidak capek. Aku cuma mau duduk SEBENTAR!"], ["togar", "Jaya bilang minggu depan ia mau datang. Dua puluh tahun, dan ia mau datang. Aku harus menyapu pulau."]]}],
+
+	# ================= RUMAH YANG HIDUP (bebas) =================
+	["r01", 14, "Pulang Lewat Pintu Depan", "Masuk ke rumahmu dan lihat isinya.", "flag", "masuk_rumah", 1, "bima", ["q10"], 100, {}, {"say": [["", "Ranjang, tungku, dan meja kerja. Selebihnya gema. Di paku dekat jendela tergantung sebuah foto yang miring."]]}],
+	["r02", 14, "Kursi Pertama", "Bicara dengan Bima soal rumahmu yang kosong.", "talk", "bima", 1, "bima", ["r01"], 100, {"fr_kursi": 2, "fr_meja": 1, "fr_foto": 1}, {"say": [["bima", "Rumah kosong itu cuma kotak kayu. Ini, dua kursi dan satu meja. Bukan sumbangan. Investasi."], ["bima", "Pasang lewat meja kerja di dekat pintu. Kalau butuh yang lain, bilang saja 'perabot'."]]}],
+	["r03", 14, "Letak yang Pas", "Pasang 3 perabot di rumahmu lewat meja kerja.", "count", "furni_placed", 3, "bima", ["r02"], 400, {"fr_tanaman": 1}, {"total": true}],
+	["r04", 14, "Warna Baru", "Ganti warna dinding atau lantai rumahmu.", "flag", "ganti_cat", 1, "siti", ["r03"], 300, {"fr_karpet": 1}, {"say": [["siti", "Dulu dindingnya hijau. Surya mengecatnya sendiri, sekalian dengan kucing tetangga. Tidak sengaja."]]}],
+	["r05", 14, "Papan Ketiga", "Pasang total 8 perabot supaya rumahmu terasa penuh.", "count", "nyaman", 8, "siti", ["r04"], 900, {"fr_goyang": 1}, {"total": true, "energy": 10, "say": [["siti", "Kudengar lantai rumahmu masih berderit di papan ketiga. Jangan diperbaiki, ya."], ["siti", "Itu cara rumah mengatakan ada yang pulang."]]}],
 
 	# ================= CERITA WARGA =================
 	["s_se1", 0, "Rumah untuk Musang", "Sekar butuh 20 Kayu untuk kotak sarang.", "deliver", {"kayu": 20}, 1, "sekar", ["w02"], 600, {}, {"to": "sekar", "hearts": 1, "say": [["sekar", "Musangnya sudah pindah masuk sebelum pakunya kering. Tidak sopan. Aku senang."]]}],

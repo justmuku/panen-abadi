@@ -47,6 +47,8 @@ func layout() -> void:
 		"action": [Vector2(ex + sx * 82 * u, B - 84 * u), 68.0 * u],
 		"jump": [Vector2(ex + sx * 196 * u, B - 44 * u), 38.0 * u],
 		"eat": [Vector2(ex + sx * 44 * u, B - 206 * u), 38.0 * u],
+		"rot": [Vector2(ex + sx * 44 * u, B - 206 * u), 40.0 * u],
+		"cancel": [Vector2(ex + sx * 140 * u, B - 190 * u), 36.0 * u],
 	}
 	var x := R - 28.0
 	for id in ["menu", "map", "journal", "bag"]:
@@ -80,7 +82,7 @@ func release_all() -> void:
 
 func _hit(p: Vector2) -> String:
 	for id in _btn:
-		if id == "eat" and not _can_eat():
+		if not _shown(id):
 			continue
 		if p.distance_to(_btn[id][0]) < float(_btn[id][1]) + 12.0:
 			return id
@@ -91,8 +93,16 @@ func _hit(p: Vector2) -> String:
 		return "quest"
 	return ""
 
+## Tombol yang hanya muncul saat dibutuhkan
+func _shown(id: String) -> bool:
+	match id:
+		"eat": return _can_eat()
+		"rot": return not world.placing.is_empty()
+		"cancel": return world.decor_mode or not world.placing.is_empty()
+	return true
+
 func _can_eat() -> bool:
-	return Content.item_energy(GameState.selected_item()) > 0 and GameState.has_item(GameState.selected_item())
+	return world.placing.is_empty() and Content.item_energy(GameState.selected_item()) > 0 and GameState.has_item(GameState.selected_item())
 
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
@@ -238,6 +248,8 @@ func _draw() -> void:
 		_text(f, Vector2(size.x * 0.5, tot.position.y - 13), Content.item_name(sel_id), 18)
 	# tombol
 	for id in _btn:
+		if not _shown(id):
+			continue
 		var c: Vector2 = _btn[id][0]
 		var r: float = float(_btn[id][1]) * (1.0 - 0.1 * float(_press.get(id, 0.0)))
 		match id:
@@ -259,6 +271,18 @@ func _draw() -> void:
 			"jump":
 				_circle(c, r, Color(0.32, 0.55, 0.7, 0.8), Color(1, 0.98, 0.9, 0.7))
 				UIKit.glyph(self, "jump", c, r * 0.6)
+			"rot", "cancel":
+				_circle(c, r, Color(0.32, 0.55, 0.7, 0.92) if id == "rot" else Color(0.8, 0.36, 0.3, 0.92), Color(1, 0.98, 0.9, 0.9))
+				if id == "rot":
+					draw_arc(c, r * 0.48, -2.4, 2.2, 24, Color.WHITE, r * 0.14, true)
+					var e := c + Vector2.from_angle(2.2) * r * 0.48
+					draw_colored_polygon(PackedVector2Array([e + Vector2(-r * 0.26, -r * 0.02), e + Vector2(r * 0.12, -r * 0.26), e + Vector2(r * 0.12, r * 0.24)]), Color.WHITE)
+				elif world.placing.is_empty():
+					draw_polyline(PackedVector2Array([c + Vector2(-r * 0.4, 0), c + Vector2(-r * 0.1, r * 0.32), c + Vector2(r * 0.42, -r * 0.32)]), Color.WHITE, r * 0.16, true)
+				else:
+					for s in [-1.0, 1.0]:
+						draw_line(c + Vector2(-r * 0.34, -r * 0.34 * s), c + Vector2(r * 0.34, r * 0.34 * s), Color.WHITE, r * 0.16, true)
+				_text(f, c + Vector2(0, r + 13), "Putar" if id == "rot" else ("Selesai" if world.placing.is_empty() else "Batal"), 17)
 			"eat":
 				if _can_eat():
 					_circle(c, r, Color(0.92, 0.6, 0.25, 0.95), Color(1, 0.98, 0.9, 0.9))

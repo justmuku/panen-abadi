@@ -45,6 +45,7 @@ var rig: CharacterRig
 var label: Label3D
 var mark: Label3D
 var talking := false
+var room: Interior = null       # sedang melayani di dalam toko (hanya di layar pemain ini)
 var _goal := Vector2.INF
 var _path: PackedVector2Array = []
 var _pi := 0
@@ -114,7 +115,20 @@ func reset_day() -> void:
 	_path = []
 	_place(_goal)
 
+## Rina menunggu di balik meja kasir selama jam toko
+func stand_in(r: Interior) -> void:
+	if GameState.hour >= 7.0 and GameState.hour < 18.5:
+		room = r
+		position = r.counter()
+		rotation.y = 0.0
+
 func _process(delta: float) -> void:
+	if room:
+		visible = true
+		rig.speed = 0.0
+		return
+	if position.z < -400.0:
+		_place(_target())
 	var asleep := GameState.hour >= SLEEP_H
 	visible = not asleep
 	if asleep:

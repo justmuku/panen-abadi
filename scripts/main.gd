@@ -273,7 +273,7 @@ func _run_smoke() -> void:
 		for st in 4:
 			Models.crop(c, st)
 	# semua panel harus bisa dibuka
-	for p in ["inventory", "craft", "friends", "diary", "shop", "sell", "journal", "orders", "bundles", "map", "pause", "settings"]:
+	for p in ["inventory", "craft", "friends", "diary", "shop", "sell", "journal", "orders", "bundles", "map", "pause", "settings", "furni", "decor"]:
 		world.ui.toggle_panel(p)
 		await get_tree().process_frame
 		world.ui.close_panel()

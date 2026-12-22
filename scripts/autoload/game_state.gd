@@ -62,6 +62,9 @@ var chickens_fed := false
 var house_level := 0
 var cows := 0
 var cows_fed := false
+var furni: Array = []         # perabot terpasang: [id, x, z, putaran]
+var wall_style := 0
+var floor_style := 0
 
 # --- Pengaturan perangkat ---
 var settings := {"sens": 1.0, "quality": 1, "shake": true, "follow": true, "ui": 1.0, "lefty": false, "shadow": true}
@@ -247,7 +250,8 @@ func _check_marriage_child() -> void:
 			notify("Anakmu bertambah umur! Umur: %d tahun" % int(flags["anak_umur"]), Color(1.0, 0.8, 0.9))
 
 func _recover_energy() -> void:
-	energy = max_energy
+	# rumah yang nyaman memberi tenaga tambahan di pagi hari
+	energy = max_energy + mini(furni.size(), 20)
 	energy_changed.emit(energy)
 
 # ---------------------------------------------------------------------------
@@ -262,7 +266,7 @@ func use_energy(amount: float) -> bool:
 	return true
 
 func heal_energy(amount: float) -> void:
-	energy = minf(max_energy, energy + amount)
+	energy = maxf(energy, minf(max_energy, energy + amount))
 	energy_changed.emit(energy)
 
 # ---------------------------------------------------------------------------
@@ -270,7 +274,7 @@ func heal_energy(amount: float) -> void:
 # ---------------------------------------------------------------------------
 func add_item(id: String, n: int = 1) -> void:
 	inventory[id] = int(inventory.get(id, 0)) + n
-	if not hotbar.has(id):
+	if not hotbar.has(id) and not id.begins_with("fr_"):
 		var free := hotbar.find("")
 		if free >= 0:
 			hotbar[free] = id
@@ -773,6 +777,9 @@ func new_game(p_name: String, p_seed: int = 0) -> void:
 	house_level = 0
 	cows = 0
 	cows_fed = false
+	furni = []
+	wall_style = 0
+	floor_style = 0
 	played_seconds = 0.0
 	pending_heart_event = ""
 	quests_changed.emit()
@@ -784,6 +791,7 @@ func serialize_shared() -> Dictionary:
 		"v": 1, "seed": world_seed, "day": day, "hour": hour,
 		"plots": plots, "trees": trees, "rocks": rocks, "wflags": wflags,
 		"chickens": chickens, "fed": chickens_fed, "house": house_level, "cows": cows, "cfed": cows_fed,
+		"furni": furni, "wall": wall_style, "floor": floor_style,
 	}
 
 func apply_shared(d: Dictionary) -> void:
@@ -799,6 +807,9 @@ func apply_shared(d: Dictionary) -> void:
 	house_level = int(d.get("house", 0))
 	cows = int(d.get("cows", 0))
 	cows_fed = bool(d.get("cfed", false))
+	furni = (d.get("furni", []) as Array).duplicate(true)
+	wall_style = int(d.get("wall", 0))
+	floor_style = int(d.get("floor", 0))
 	day_started.emit(day)
 	season_changed.emit(season_idx())
 	time_changed.emit(hour)

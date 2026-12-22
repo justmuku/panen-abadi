@@ -433,6 +433,8 @@ func _waterfall() -> void:
 		add_child(mi)
 
 func ground_y(x: float, z: float) -> float:
+	if z < -400.0:
+		return 0.0      # di dalam ruangan
 	return _sample(hts, x, z)
 
 func _sample(g: PackedFloat32Array, x: float, z: float) -> float:

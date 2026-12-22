@@ -222,5 +222,65 @@ func run(world: Node) -> String:
 	for it in ["beri", "buah_pinus", "kelapa", "jamur", "kerang"]:
 		if not have.has(it):
 			return "%s tidak tumbuh di mana pun" % it
+	# 10. masuk bangunan, menghias, tidur di dalam, lalu keluar
+	GameState.hour = 10.0
+	for id in ["toko", "balai", "rumah"]:
+		var dp: Vector3 = w.DOORS[id]
+		await put(dp.x, dp.z, PI)
+		if str(w.target.get("label", "")) != "Masuk" and id != "toko":
+			return "pintu %s tidak terdeteksi: %s" % [id, w.target]
+		w.enter_room(id)
+		await wait(0.5)
+		if w.inside != id or p.global_position.y < -0.3 or p.frozen:
+			return "gagal masuk %s (%s)" % [id, p.global_position]
+		if str(w.target.get("kind", "")) != "door":
+			return "pintu keluar %s tidak terdeteksi: %s" % [id, w.target]
+		if id == "toko" and not w.npcs["rina"].room:
+			return "Rina tidak ada di toko pada jam buka"
+		if id != "rumah":
+			w.exit_room()
+			await wait(0.4)
+			if w.inside != "" or absf(p.global_position.z - dp.z) > 2.0:
+				return "gagal keluar dari %s" % id
+	GameState.furni = []
+	for fid in Furni.LIST:
+		GameState.add_item(fid, 1)
+	var hr: Interior = w.rooms["rumah"]
+	var n_ok := 0
+	for fid in ["fr_kursi", "fr_karpet", "fr_lukisan", "fr_perapian"]:
+		w.start_piece(fid)
+		for spot in [Vector2(-0.5, 0.8), Vector2(1.2, 0.2), Vector2(-1.0, -0.6), Vector2(1.8, 0.8), Vector2(0.4, -0.8), Vector2(-2.0, 1.4)]:
+			p.global_position = hr.position + Vector3(spot.x, 0.05, spot.y)
+			await wait(0.2)
+			if str(w.target.get("kind", "")) == "place":
+				break
+		w.rotate_piece()
+		await wait(0.2)
+		w.do_action()
+		await wait(0.15)
+		if w.placing.is_empty():
+			n_ok += 1
+		else:
+			w.cancel_piece()
+	if n_ok < 3 or GameState.furni.size() != n_ok or hr.pieces.size() != n_ok:
+		return "menghias gagal: %d perabot terpasang" % n_ok
+	var had_k := GameState.count_item(str(GameState.furni[0][0]))
+	w.lift_piece(0)
+	w.cancel_piece()
+	if GameState.count_item(str(["fr_kursi"][0])) != 1 or had_k != 0 or GameState.furni.size() != n_ok - 1:
+		return "mengangkat perabot gagal"
+	for lv in [1, 2, 3, 0]:
+		GameState.house_level = lv
+		w._grow_room()
+	GameState.hour = 18.0
+	w.open_bed_menu()
+	await wait(0.1)
+	var day0 := GameState.day
+	w.handle_cmd("sleep")
+	await wait(0.4)
+	if GameState.day != day0 + 1 or w.inside != "rumah" or p.global_position.z > -400.0:
+		return "tidur di dalam rumah gagal"
+	w.exit_room()
+	await wait(0.4)
 	print("PLAY OK: sentuhan, bertani, menebang, memancing, dialog, dan jalur warga")
 	return ""

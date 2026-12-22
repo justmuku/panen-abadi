@@ -145,6 +145,12 @@ func _on_tap(id: String) -> void:
 		"chat": _show_chat()
 		"jump": world.local_player().jump()
 		"eat": world.use_selected()
+		"rot": world.rotate_piece()
+		"cancel":
+			if world.placing.is_empty():
+				world.decor_mode = false
+			else:
+				world.cancel_piece()
 
 func set_action(t: Dictionary) -> void:
 	touch.action = t
@@ -335,6 +341,11 @@ func _quest_banner(title: String, money: int) -> void:
 	tw.tween_property(pc, "modulate:a", 0.0, 0.4)
 	tw.tween_callback(pc.queue_free)
 	Input.vibrate_handheld(40)
+
+func fade_door(a: float, b: float) -> void:
+	var tw := create_tween()
+	tw.tween_method(func(v: float): _night.color.a = v, a, b, 0.22)
+	await tw.finished
 
 func fade_night(reason: String) -> void:
 	_sync_block()
@@ -678,6 +689,12 @@ func _open(name: String) -> void:
 		"journal": 
 			_p_title.text = "Jurnal"
 			_build_journal()
+		"furni":
+			_p_title.text = "Perabot Buatan Bima  ·  %dg" % GameState.money
+			_build_furni()
+		"decor":
+			_p_title.text = "Hias Rumah"
+			_build_decor()
 		"orders":
 			_p_title.text = "Papan Pesanan"
 			_build_orders()
@@ -743,6 +760,8 @@ func _desc(id: String) -> String:
 		return "Ikan %s." % Content.FISH[id]["where"]
 	if Content.TOOLS.has(id):
 		return "Alat level %d. Tombol aksi memakainya otomatis." % int(GameState.tool_tier.get(id, 1))
+	if Furni.LIST.has(id):
+		return str(Furni.LIST[id]["desc"])
 	return str(Content.ITEMS.get(id, {}).get("desc", ""))
 
 func _build_inventory() -> void:
@@ -920,6 +939,69 @@ func _buy(id: String, n: int, cost: int, kind: String) -> void:
 			GameState.flags["bought_seed"] = true
 	GameState.check_quests()
 	_open("shop")
+
+func _build_furni() -> void:
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 10)
+	_p_body.add_child(g)
+	for id in Furni.LIST:
+		var fd: Dictionary = Furni.LIST[id]
+		var cost := int(fd["price"])
+		if cost <= 0 or (id == "fr_tirai" and not GameState.quests_done.has("i07")):
+			continue
+		var h := _card(g)
+		h.add_child(UIKit.icon(id, 74))
+		_texts(h, str(fd["name"]) + ("  (%d)" % GameState.count_item(id) if GameState.has_item(id) else ""), str(fd["desc"]))
+		var b := UIKit.button("%dg" % cost, UIKit.GREEN, func():
+			if GameState.spend_money(cost):
+				GameState.add_item(id, 1)
+			_open("furni"), Vector2(100, 56), 18)
+		b.disabled = GameState.money < cost
+		h.add_child(b)
+
+func _build_decor() -> void:
+	_p_body.add_child(UIKit.wrap("Terpasang %d perabot. Tiap perabot menambah 1 energi pagi, paling banyak 20." % GameState.furni.size(), 18))
+	for s in [["Dinding", Furni.WALLS, "wall_style"], ["Lantai", Furni.FLOORS, "floor_style"]]:
+		var hb := _card(_p_body)
+		var lb := UIKit.label(s[0], 20, UIKit.INK, 600)
+		lb.custom_minimum_size = Vector2(110, 0)
+		hb.add_child(lb)
+		for i in (s[1] as Array).size():
+			var c: Color = s[1][i][0]
+			var on: bool = GameState.get(s[2]) == i
+			var b := UIKit.button(s[1][i][1], c.darkened(0.12), func():
+				if GameState.get(s[2]) != i and GameState.spend_money(150):
+					GameState.set(s[2], i)
+					GameState.flags["ganti_cat"] = true
+					world.rooms["rumah"].rebuild()
+					world._send_furni()
+				_open("decor"), Vector2(118, 54), 17)
+			if on:
+				var sb := (b.get_theme_stylebox("normal") as StyleBoxFlat).duplicate() as StyleBoxFlat
+				sb.set_border_width_all(4)
+				sb.border_color = UIKit.INK
+				for st in ["normal", "hover"]:
+					b.add_theme_stylebox_override(st, sb)
+			hb.add_child(b)
+	_p_body.add_child(UIKit.label("Ganti warna 150g. Perabot baru dibuat oleh Bima.", 16, UIKit.INK_SOFT))
+	var g := GridContainer.new()
+	g.columns = 3
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 10)
+	_p_body.add_child(g)
+	for id in Furni.LIST:
+		if not GameState.has_item(id):
+			continue
+		var h := _card(g)
+		h.add_child(UIKit.icon(id, 66))
+		_texts(h, "%s x%d" % [Furni.LIST[id]["name"], GameState.count_item(id)], "")
+		h.add_child(UIKit.button("Taruh", UIKit.GREEN, func():
+			close_panel()
+			world.start_piece(id), Vector2(92, 54), 18))
+	if g.get_child_count() == 0:
+		_p_body.add_child(UIKit.wrap("Belum ada perabot di tas. Bicara dengan Bima untuk melihat buatannya.", 19))
 
 func _build_sell() -> void:
 	var ids: Array = []

@@ -417,6 +417,8 @@ static func _melon(k: MeshKit, p: Vector3, r: float, c: Color) -> void:
 # Barang (dipakai untuk ikon, dibawa, dan animasi panen)
 # ===========================================================================
 static func item(id: String) -> ArrayMesh:
+	if id.begins_with("fr_"):
+		return Furni.mesh(id)
 	return cached("item_" + id, _item.bind(id))
 
 static func _item(id: String) -> ArrayMesh:

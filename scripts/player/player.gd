@@ -26,6 +26,7 @@ var cam_yaw := 0.0
 var cam_pitch := 0.42
 var cam_dist := 5.6
 var carrier: Node3D              # perahu yang sedang dinaiki
+var carrier_off := Vector3(0, 0.12, -0.55)
 var sit := false
 var talk_to: Node3D              # lawan bicara: kamera pindah ke samping supaya keduanya terlihat
 var _talk_yaw := 0.0
@@ -209,8 +210,10 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	rig.sitting = sit
 	if is_local and carrier:
-		global_position = carrier.to_global(Vector3(0, 0.12, -0.55))
-		visual.rotation.y = carrier.rotation.y
+		global_position = carrier.to_global(carrier_off)
+		visual.rotation.y = carrier.global_rotation.y
+		if world_ref.cutscene == "" and (move_vec.length() > 0.3 or Input.get_vector("move_left", "move_right", "move_forward", "move_back").length() > 0.3):
+			world_ref.stand_up()
 		rig.speed = 0.0
 		rig.airborne = false
 		_send_pos(delta)

@@ -472,6 +472,8 @@ static func item_name(id: String) -> String:
 		return CROPS[id]["name"]
 	if FISH.has(id):
 		return FISH[id]["name"]
+	if Furni.LIST.has(id):
+		return Furni.LIST[id]["name"]
 	return id
 
 static func sellable(id: String) -> bool:

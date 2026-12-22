@@ -18,6 +18,7 @@ static func all_ids() -> Array:
 		ids.append_array(d.keys())
 	for c in Content.CROPS:
 		ids.append("benih_" + c)
+	ids.append_array(Furni.LIST.keys())
 	return ids
 
 func _ready() -> void:
@@ -37,6 +38,13 @@ func build_items() -> void:
 		if not Content.TOOLS.has(ids[i]) and not Content.FISH.has(ids[i]):
 			n.rotation = Vector3(0.38, -0.45, 0)
 		n.scale = Vector3.ONE * (0.92 if not Content.FISH.has(ids[i]) else 0.78)
+		if str(ids[i]).begins_with("fr_"):
+			# perabot aslinya besar: kecilkan supaya pas di kotak ikon
+			var bb := n.mesh.get_aabb()
+			var s := 0.8 / maxf(bb.size.y, maxf(bb.size.x, bb.size.z) * 0.9)
+			n.rotation = Vector3(0.35, -0.55, 0)
+			n.scale = Vector3.ONE * s
+			n.position -= n.basis * bb.get_center()
 		_vp.add_child(n)
 
 func build_faces() -> void:
